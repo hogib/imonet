@@ -761,6 +761,40 @@ added to every sample as a step on the same day. In the scan the event's day is 
 catalogued day, and the removal is applied with and without the event, so that the
 pairing holds.
 
+\subsection{Stitching windows into long series}
+\label{sec:stitch}
+
+Each window is generated on its own and detrended, so consecutive windows do not join.
+Two ways of joining them into a continuous series, neither of which retrains the model,
+are compared on the two validation years (731~days). Windows of 256~days start every
+128~days, at days 0, 128, 256, 384 and 475; the last is aligned with the end of the
+period and overlaps its predecessor by 165~days. In \emph{blending}, every window is
+generated independently, put in the frame of the series so far by the least-squares line
+over their overlap, and joined to it by a raised-cosine cross-fade over 16~days in the
+middle of the overlap. In \emph{continuation}, every window after the first is generated
+with its overlap fixed to the series so far up to a line: at every step of the sampler,
+the denoised estimate on the overlap days is replaced by the series so far plus the line
+that best fits their difference, so that the window keeps its own mean and trend, as
+detrending requires. Only its new days are kept, put in the series' frame by that line.
+Sample $j$ of a window is joined to sample $j$ of the next (16~samples), and the first
+window is the same for both methods. The diffusion model is run without the station's
+noise level, at the held-out stations of the full network and of one thinning to 60~km.
+
+Four criteria were fixed before the results. A method passes if (i) the robust scale of
+the day-to-day differences across the joins is within 10\% of that on days more than
+32~days from any join (each station's differences divided by its own scale away from the
+joins, then pooled over stations, samples and joins); (ii) the robust scale of the
+short-period part within 8~days of a join is within 10\% of that away from the joins;
+(iii) the accuracy of the feature classifier, on the classifier test's windows cut from
+the stitched series instead of generated on their own, is not significantly higher than
+on the independently generated windows (95\% interval of the paired difference from a
+bootstrap over stations); and (iv) the stitched series, cut into experiment A's windows
+and detrended over each, has a CRPS within 1\% of independently generated windows over
+the same days. If both pass, continuation is chosen. The power spectrum of each series
+over the two years, detrended once, is reported as context, relative to the truth's, in
+five period bands from 2 to 731~days; for comparison, the independently generated windows
+of experiment A are laid end to end.
+
 \subsection{Experiment C: T\"urkiye}
 
 Every station is generated in turn from all the others, its 16 nearest within 300~km, at
@@ -1266,6 +1300,52 @@ network the share of planted offsets inside the samples' 90\% range falls from 0
 depend on the data either; the diffusion model alone falls from 0.88 to 0.17.
 
 \FloatBarrier
+\subsection{Long series}
+\label{sec:resultsstitch}
+
+\begin{table}[t]
+  \centering
+  \caption{Windows stitched into two-year series. Top: the four criteria of
+    Section~\ref{sec:stitch}; robust scale of the day-to-day differences across the joins
+    (step) and of the short-period part near them (local), relative to away from the
+    joins; relative change of the CRPS against independently generated windows; and the
+    classifier's accuracy on stitched windows (in brackets, on independent windows, and
+    the 95\% interval of the difference in percentage points; 386 windows). Bottom:
+    power of the generated series relative to the truth's, per period band (median over
+    stations and components); ``independent'' is experiment A's windows laid end to end.}
+  \label{tab:stitch}
+  \scriptsize
+  \setlength{\tabcolsep}{3pt}
+  \maybetable{p3_stitch_table}
+\end{table}
+
+\paragraph{Both methods pass; continuation is used} Both methods meet the four criteria
+on both networks (Table~\ref{tab:stitch}), so by the rule fixed beforehand continuation
+is chosen. The CRPS changes by less than 0.5\%, and every interval of the classifier's
+accuracy includes zero: windows cut from the stitched series are no easier to tell from
+real ones than windows generated on their own. Blending lowers the scale of the
+short-period part near its joins by 4\% (10\% in the north component), as averaging two
+independent samples does; continuation leaves it unchanged (1.00).
+
+\paragraph{The joins of continuation are slightly smooth} Across the joins of
+continuation the day-to-day differences are 0.90 of those elsewhere on the full network
+(95\% interval from a bootstrap over stations 0.88--0.92) and 0.91 at 60~km (0.89--0.93),
+on the limit of the criterion. Most of the deficit is at the last join (0.72 and 0.74;
+the other joins 0.89--0.97), where the window is conditioned on 165 known days and adds
+91 new ones.
+
+\paragraph{Stitched series wander too much over a year or more} Independently generated
+windows laid end to end have a quarter of the truth's power at periods of 1--2~years
+(Table~\ref{tab:stitch}), because each window is detrended. Stitched series have about
+twice the truth's power there (2.0--2.3 times) and 1.6--1.7 times at 128--365~days,
+against 1.3 for independent windows; continuation overshoots slightly less than blending.
+The line by which each window is aligned to the series is free, and a likely cause, not
+tested, is that its offset and slope add a random wander at every join. At periods below
+128~days most of the excess (13--31\% in power for independent windows, 16--39\% for
+stitched series) is present in independent windows as well, and is the width of the
+model without the station's noise level (Section~\ref{sec:noise}).
+
+\FloatBarrier
 \subsection{T\"urkiye}
 \label{sec:resultsc}
 
@@ -1400,9 +1480,11 @@ leaves a detrended signal of 0.4~mm r.m.s. A virtual station's rate, seasonal te
 any offset between windows are not generated. Coseismic offsets larger than a few centimetres at the neighbours, beyond the planted
 steps of training, are passed on only in part; removing catalogued steps before generation
 restores a proportional response, but with kriging's share of the offset and without its
-uncertainty (Section~\ref{sec:resultssteps}). Windows are also generated independently,
-so consecutive windows are not continuous where they join, and stitching them into long
-series has not been attempted.
+uncertainty (Section~\ref{sec:resultssteps}). Windows stitched into long series by
+continuation are about 10\% smoother day to day across their joins than elsewhere, most
+where a window shares more than half its days with the previous one, and they wander more
+than real stations over a year or more, with about twice the truth's power at periods of
+1--2~years (Section~\ref{sec:resultsstitch}); they do not supply the slow part either.
 Stations are treated as independent in the paired tests, which makes the bootstrap
 intervals somewhat optimistic; the counts of stations are not affected. All results are
 on the validation period; the test period has not been used.
@@ -1418,9 +1500,10 @@ CRPS over a space--time Gaussian process, its samples are the only ones a classi
 cannot tell from real stations, it is calibrated across stations once told the station's
 noise level, and it passes on localised signals larger than the gaps between stations,
 including the offsets of the 2019 Ridgecrest earthquakes from a network thinned to 60~km.
-Applied without retraining to T\"urkiye it remains the best method. The remaining work is
-the Kahramanmara\c{s} case study, the stitching
-of windows into long series, and the single evaluation on the test period.
+Applied without retraining to T\"urkiye it remains the best method. Its windows can be
+joined into continuous series by conditioning each on the end of the previous one. The
+remaining work is the Kahramanmara\c{s} case study and the single evaluation on the test
+period.
 
 \section*{Acknowledgements}
 

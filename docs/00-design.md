@@ -287,8 +287,8 @@ Sampling draws 32 samples per target and window. All randomness in the
 sampler comes from a seeded generator, so a run can be repeated exactly. The
 paired runs of experiment B depend on this.
 
-Windows are generated independently. Stitching them into long series is
-future work.
+Windows are generated independently. They can be stitched into long series
+by continuation (§6.5).
 
 ## 5. Baselines
 
@@ -570,6 +570,49 @@ decided before the freeze.
   - the kriged offset carries no spread, so the 90% coverage of the offset
     falls to 0.04 at 3 m (GP 0.03).
 
+### 6.5 P3 — Stitching windows into long series (California validation, before the freeze)
+
+`imonet eval-stitch` (`stitching.py`; the continuation sampler in
+`model/edm.py`); results in `runs/P3/`.
+
+- **Question.** Can windows be joined into a continuous series without
+  retraining? Tested on 2020–2021 (731 days) with v3, noise level unknown,
+  16 samples, full network and 60 km.
+- **Tiling.** 256-day windows every 128 days (starts 0, 128, 256, 384, 475;
+  the last is aligned to the end, so its overlap is 165 days).
+- **Methods.**
+  - *blend*: independent windows, each aligned by the line over the overlap,
+    then a 16-day raised-cosine fade centred in the overlap;
+  - *continue*: each window generated with its overlap known up to a line.
+    At every sampler step the denoised estimate's known days are replaced by
+    known + the best-fit line (`edm.impose`); only the new days are kept.
+    No RePaint resampling (agreed: only if plain continuation failed).
+- **Rule, fixed beforehand.** A method passes if
+  1. the robust scale of day-to-day differences across joins is within 10%
+     of that far from joins (per-station normalised, pooled);
+  2. the local short-period scale near joins is within 10% of that far from
+     them;
+  3. the feature classifier's accuracy on stitched windows is not
+     significantly higher than on independent ones (paired, station
+     bootstrap);
+  4. the CRPS of the stitched series, re-detrended over experiment A's
+     windows, is within 1% of independent windows.
+
+  Spectra are context only. If both pass, continuation; if neither, back to
+  the user.
+
+**Result (2026-11-28).**
+
+- **Both pass at both densities; continuation is used.** CRPS within 0.5%;
+  every classifier interval includes zero.
+- **Limitations, accepted and reported, not fixed:**
+  - continuation's joins are slightly smooth: step ratio 0.90 (full;
+    interval 0.88–0.92) and 0.91 (60 km), mostly at the last join (0.72),
+    whose window is conditioned on 165 days;
+  - stitched series have about 2× the truth's power at 1–2-year periods
+    (independent windows 0.25×), presumably from the free line at each
+    join.
+
 ## 7. Code layout
 
 ```
@@ -583,6 +626,7 @@ src/imonet/
   transients.py  Gaussian (training) and fault-slip (evaluation) events
   experiment_steps.py  P2 amplitude scan of planted coseismic steps
   step_removal.py      remove catalogued steps, generate, add a kriged offset
+  stitching.py         P3 windows into long series: blend and continuation
   model/         neighbour encoder, U-Net denoiser, EDM loss and sampler
   baselines.py   zero, idw, idw+noise, regress
   metrics.py     CRPS, coverage, spectra, classifier test, ρ, spurious signal

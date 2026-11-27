@@ -395,6 +395,34 @@ Networks & full and 60~km (thinning seed 0) & Runs on the GPU server: v3 12 min,
 \textbf{Step removal passes} at both densities: $\rho$ 0.92 (full) and 0.10 (60~km) at every amplitude, noise ratio $\leq$ 1.02, leak 0.173 and 0.058 against the GP's 0.183 and 0.061. Costs: at 60~km it passes less than v3 alone up to 0.3~m (0.26--0.51) and less than the GP (0.13), because the kriging covariance's regional part decays within 5--21~km. That range covers Ridgecrest, where v3 alone recovered 0.61 at 60~km and kriging + noise 0.12. The kriged offset is identical in every sample, so coverage falls with amplitude: 0.68 (1~cm) to 0.04 (3~m) on the full network, as for the GP (0.69 to 0.03).
 
 % ======================================================================
+\section{Stitching windows into long series (P3)}
+\label{sec:p3}
+
+\textbf{Question:} can 256-day windows be joined into a continuous series without retraining? Asked on California's validation years 2020--2021 (731~days) before the freeze (\texttt{imonet eval-stitch}, code \texttt{stitching.py} and \texttt{model/edm.py}, results in \texttt{runs/P3/}).
+
+\begin{settings}
+Tiling & 256-day windows every 128~days: starts 0, 128, 256, 384, 475 & Half a window overlaps (agreed). The last start is aligned to the period's end, so its overlap is 165~days and it adds 91 new days. \\
+Blend & independent windows; window $n{+}1$ aligned by the least-squares line over the overlap, then a 16-day raised-cosine fade centred in it & The simple baseline. \\
+Continue & window $n{+}1$ generated with its overlap known up to a line: at every Heun step the denoised estimate's known days become known + its best-fit line (\texttt{edm.impose}); new days put in the series' frame by subtracting that line & The line is left free because the model's windows are detrended. The last step returns the denoised estimate, so the output equals known + a line exactly. No RePaint resampling: agreed only if plain continuation failed. \\
+Seeds & item seeds from SeedSequence((seed, station, start)); sample $j$ joined to sample $j$ & Window 0 is identical in both methods. \\
+Model & v3, noise level unknown, 16 samples; 116 held-out stations, full and 60~km (seed 0) & Runs on the GPU server: 99~s (full), 333~s (60~km). \\
+(1) Join step & robust scale of day-to-day differences into, within and out of each join, over that $>$ 32~days from every join; per station normalised, then pooled & Per-station robust scales from 4--64 values are biased low; pooling avoids it. Within 10\% of 1. 32~days at each end of the period left out. \\
+(2) Local scale & short-period part within 8~days of each join's centre over away from joins & Within 10\% of 1; detects the blend's dip. \\
+(3) Classifier & feature classifier on the stored C2ST windows (386), the fake half replaced by stitched sample 0 (detrended, screened, scaled); paired difference against the stored run, 95\% station bootstrap & Must not be significantly higher. A random-noise check is detected at 0.997, so the comparison is wired. \\
+(4) CRPS & stitched series cut into experiment A's windows and re-detrended, against \texttt{predict} over the same tiling (16 samples, screened); 107 scored stations & Within 1\%. \\
+Spectra & periodogram over 2020--2021, each series detrended once, five bands 2--731~days; log$_2$ generated over truth, median & Context only, not a criterion. \\
+Rule (fixed beforehand) & pass all four; if both pass, continuation; if neither, back to the user & Agreed 2026-11-27. \\
+\end{settings}
+
+\resulttable{p3_stitch_table}
+
+\textbf{Both pass at both densities; continuation is chosen.} CRPS within 0.5\% (per-station mean change $+0.01\%$, interval $-0.30$ to $+0.33\%$ at full density). Every classifier interval includes zero. Blend's marginal accuracy on stitched windows, 0.547, is above chance on its own (one-sided $p = 0.037$), but not significantly above the reference's 0.510; continuation's is 0.490.
+
+\textbf{Limitation 1: continuation's joins are slightly smooth} (accepted 2026-11-28, reported, not fixed). Step ratio 0.901 at full density (95\% station bootstrap 0.883--0.922, straddling the 0.90 limit) and 0.911 at 60~km (0.892--0.932); by component 0.87--0.92. By join, full: 0.933, 0.886, 0.905, 0.718; 60~km: 0.972, 0.904, 0.892, 0.737. The last join, with the 165-day overlap, carries most of the deficit. Possible fix, not tried: impose only the last 128 known days in the last window; it would be a change made after the results. Local ratio 1.00. Blend: step 0.95 (0.944--0.958), local 0.96 (north 0.90), the fade's dip.
+
+\textbf{Limitation 2: too much long-period power} (accepted 2026-11-28, reported, not fixed). Independent windows end to end: $-2.0$ at 365--731~days (0.25$\times$ the truth), because each is detrended. Blend $+1.18$/$+1.14$ (full/60~km), continuation $+1.04$/$+0.99$, i.e.\ about 2$\times$; at 128--365~days $+0.65$ to $+0.79$ against $+0.37$/$+0.39$. Likely cause, not tested: the free line at each join adds a random offset and slope. The $+0.18$ to $+0.39$ below 128~days is in every series, including independent windows: v3's known excess width without the noise level.
+
+% ======================================================================
 \section{Decisions that changed, and dead ends}
 \label{sec:dead}
 
@@ -419,7 +447,7 @@ Networks & full and 60~km (thinning seed 0) & Runs on the GPU server: v3 12 min,
 \begin{itemize}
 \item \textbf{Kahramanmara\c{s} case study}: rupture geometry from the USGS mapping of Reitman et al.\ 2023 (data release doi:10.5066/P985I7U2, layer \texttt{simple\_fault}). P2 (Section~\ref{sec:p2}) showed that v3 alone passes on little of offsets above about 0.1~m and that step removal restores a proportional response at kriging's share; which configuration is frozen for the case study is still to be decided.
 \item \textbf{Test period} (California 2022+): scored once, after the model is frozen.
-\item \textbf{Stitching} (P3): windows into long series, on validation data, before the freeze.
+\item \textbf{Stitching} (P3, Section~\ref{sec:p3}): done; continuation is used, with slightly smooth joins and too much power at periods of a year or more, both reported as limitations.
 \item \textbf{Limitations seen so far}: large afterslip signals near an event are passed on only in part by every method; on Türkiye's sparse network, diffusion samples have tails about 31\% heavier than the truth's.
 \end{itemize}
 
@@ -447,6 +475,7 @@ uv run imonet eval-steps gp; uv run imonet eval-steps idw+noise
 uv run imonet eval-steps diffusion --model runs/models/diffusion-v3 \
     --label diffusion-v3-unknown-steprm --remove-steps   # P2 step removal
 uv run imonet eval-steps diffusion --label diffusion-v3-unknown-steprm --verdict
+uv run imonet eval-stitch --model runs/models/diffusion-v3 # P3 stitching
 uv run imonet figures                                    # tables and figures
 \end{verbatim}
 \end{footnotesize}
