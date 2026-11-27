@@ -45,9 +45,10 @@ METHODS = {   # name: (label, colour, marker, linestyle)
     # the models of the paper: diffusion v3 and regress v2, without the station's noise level
     "diffusion-v3-unknown": ("diffusion", AQUA, "D", "-"),
     "regress-v2": ("regress", YELLOW, "^", "-"),
+    "regress-v2+noise": ("regress + noise", YELLOW, "<", (0, (3, 1.5))),
 }
 # The methods compared in the paper's main figures and tables, in this order.
-MAIN = ("zero", "idw", "idw+noise", "regress-v2", "krige", "krige+noise", "gp", "diffusion-v3-unknown")
+MAIN = ("zero", "idw", "idw+noise", "regress-v2", "regress-v2+noise", "krige", "krige+noise", "gp", "diffusion-v3-unknown")
 COMPONENTS = ("East", "North", "Up")
 
 STYLE = {

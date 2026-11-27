@@ -662,6 +662,15 @@ Dependencies: numpy, pandas, scipy, torch, cutde.
   The binomial, paired and bootstrap tests disagree only at 60 km with the
   level given (paired p ≈ 0.02, accuracy p 0.08–0.10) and in three
   near-threshold v2 cells.
+- Regress + noise (2026-11-27, `regress+noise --model runs/models/regress-v2`,
+  label `regress-v2+noise`): regress v2's prediction plus white + flicker
+  noise fitted to the neighbours' departures from their own regress
+  predictions (as idw+noise, krige+noise), noise level withheld. A: fast
+  CRPS 0.306–0.316; v3 better by 2.3–3.1% at every density (99–104/107
+  stations, intervals exclude zero). C2ST: features 0.75–0.80 in every
+  cell, CNN 3 of 4 marginal cells (0.54–0.62). Türkiye: 0.379 main, 0.395
+  sparse (IDW + noise 0.385); v3 better by 2.7% (main), 10.3% (sparse),
+  2.6% (in-fit). B not run: it scores the sample mean, which is regress's.
 - Experiment C (2026-10-18, `imonet eval-c`, nothing tuned on Türkiye):
   main period 2013–2015 (dense network, fit to 2012): diffusion v3 fast CRPS
   0.369 (level given 0.368) vs GP 0.376 (0.375), IDW/kriging + noise 0.380;

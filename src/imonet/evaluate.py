@@ -232,6 +232,16 @@ def method_for(setup: Setup, method_name: str, density: float | None, n_samples:
                model_dir: Path | None = None, steps: int = 32, guidance: float = 1.0,
                target_noise: str = "unknown") -> tuple[Method, dict]:
     """The method to run and what to record about it."""
+    if method_name == "regress+noise":
+        from imonet.model.methods import RegressNoise
+        if model_dir is None:
+            raise ValueError("regress+noise needs a trained regress model (--model)")
+        if target_noise != "unknown":
+            raise ValueError("regress+noise withholds the target's noise level, as regress does")
+        m = RegressNoise(model_dir, n_samples)
+        if not np.allclose(m.scale, setup.scale, rtol=1e-4):
+            raise ValueError("the model was trained with a different component scale")
+        return m, {"model": str(model_dir), "target_noise": target_noise}
     if method_name in ("diffusion", "regress"):
         from imonet.model.methods import DiffusionMethod, RegressMethod
         if model_dir is None:

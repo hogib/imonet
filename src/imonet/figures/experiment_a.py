@@ -137,7 +137,9 @@ def spectra(split: str, density: str, out: Path, root: Path = RESULTS, seed: int
             ax.set_title(COMPONENTS[k], fontsize=8)
             ax.set_xlabel("Period band (days)")
         axes[0].set_ylabel("log10 power, sample / truth")
-        axes[0].legend()
+        handles, labels = axes[0].get_legend_handles_labels()       # above the panels, clear of the lines
+        fig.legend(handles, labels, loc="lower center", ncol=len(labels), bbox_to_anchor=(0.5, 0.98))
+        fig.tight_layout()
         return save(fig, out, f"spectra_{density}")
 
 
@@ -270,7 +272,7 @@ def _network_runs(split: str, root: Path, density: str, seed: int) -> list[dict]
     return rows
 
 
-GENERATORS = ("idw+noise", "krige+noise", "gp", "diffusion-v3-unknown")
+GENERATORS = ("idw+noise", "krige+noise", "gp", "regress-v2+noise", "diffusion-v3-unknown")
 GENERATOR_LABELS = {}
 GENERATOR_COLS = (("crps_fast", "CRPS$_f$"), ("energy_total", "Energy"), ("cover90_fast", "Cov.$_{90,f}$"),
                   ("spread_skill", "S/E"), ("spread_skill_pooled", "S/E$_\\mathrm{pool}$"),

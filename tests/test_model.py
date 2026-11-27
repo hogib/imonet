@@ -227,3 +227,46 @@ def test_regress_method_withholds_or_passes_the_station_noise(tmp_path):
     with pytest.raises(ValueError, match="without the target noise"):
         RegressMethod(plain, target_noise="given")
     assert np.isfinite(RegressMethod(plain).sample(level, np.random.default_rng(0))).all()
+
+
+def test_regress_noise_fits_the_neighbours_departures_from_regress(tmp_path):
+    """regress+noise: the neighbours' regress predictions, made in one batch,
+    equal those made one at a time (the `MeanPlusNoise` path); samples are
+    finite, repeatable, and spread around regress's prediction."""
+    from imonet.baselines import MeanPlusNoise
+    from imonet.data import context, day_of_year
+    from imonet.model.methods import RegressNoise
+    cube = synthetic_cube()
+    cfg = TrainConfig(kind="regress", steps=2, batch=4, val_every=2, val_samples=8, samples_per_epoch=8,
+                      workers=0, length=32, net=TINY)
+    out = train("tiny-regress", cfg, cube, tmp_path, log=lambda _: None)
+    ckpt = torch.load(out / "checkpoint.pt", map_location="cpu", weights_only=False)   # outputs start at zero: perturb
+    g = torch.Generator().manual_seed(2)
+    for k, v in ckpt["ema"].items():
+        v.add_(torch.randn(v.shape, generator=g) * 0.05)
+    torch.save(ckpt, out / "checkpoint.pt")
+
+    scale, net = component_scale(cube), cube.stations(NORMAL)
+    targets = cube.stations(HELD_OUT)[:2]
+    method = RegressNoise(out, n_samples=4)
+    method.prepare(cube, scale, net, cube.avail)
+    t0 = 120
+    ctxs = [context(cube, scale, cube.lat[s], cube.lon[s], t0, net[net != s], cube.avail, 32, 6)
+            | {"target": s, "t0": t0, "doy0": np.float32(day_of_year(cube.days[t0]))} for s in targets]
+    b = {k: np.stack([np.asarray(c[k]) for c in ctxs]) for k in ctxs[0]}
+    batched = method.all_departures(b)
+    single = [MeanPlusNoise.departures(method, b, i) for i in range(len(targets))]
+    assert any(len(e) for e, _ in batched)
+    for (e1, ok1), (e2, ok2) in zip(batched, single):
+        assert np.array_equal(ok1, ok2)
+        assert np.allclose(e1, e2, atol=2e-2)            # bf16 autocast on a GPU rounds by batch
+        assert np.abs(e1).max() > 0
+
+    run = lambda: predict(RegressNoise(out, n_samples=4), cube, scale, targets, net, VALIDATION, seed=3,
+                          length=32, k=6)
+    p1, p2 = run(), run()
+    assert p1.samples.shape[0] == 4 and np.isfinite(p1.samples).all()
+    assert np.allclose(p1.samples, p2.samples, atol=1e-4)
+    mean = predict(RegressMethod(out), cube, scale, targets, net, VALIDATION, length=32, k=6).samples[0]
+    assert p1.samples.std(axis=0).mean() > 0
+    assert np.abs(p1.samples.mean(axis=0) - mean).mean() < np.abs(p1.samples[0] - mean).mean()

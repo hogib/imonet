@@ -28,11 +28,13 @@ METHODS = {   # name: label
     "gp": "space--time GP",
     "gp-given": "space--time GP, level given",
     "regress-v2": "regress",
+    "regress-v2+noise": "regress + noise",
     "diffusion-v3-unknown": "diffusion",
     "diffusion-v3-given": "diffusion, level given",
 }
 PERIOD_LABELS = {"main": "Main: 2013--2015", "sparse": "Sparse: 2016 on", "infit": "In-fit: 2009--2015"}
-PAIRS = (("diffusion-v3-unknown", "gp"), ("diffusion-v3-given", "gp-given"), ("diffusion-v3-unknown", "idw+noise"))
+PAIRS = (("diffusion-v3-unknown", "gp"), ("diffusion-v3-given", "gp-given"), ("diffusion-v3-unknown", "idw+noise"),
+         ("diffusion-v3-unknown", "regress-v2+noise"))
 COLS = (("crps_fast", "CRPS$_f$"), ("nrmse_fast", "nRMSE$_f$"), ("energy_total", "ES"),
         ("cover90_fast", "Cov.$_{90,f}$"), ("spread_skill", "S/E"), ("spread_skill_pooled", "S/E$_\\mathrm{pool}$"))
 DISTANCE_BINS_KM = (0, 25, 50, 75, 1000)   # Türkiye: median nearest-station distance ~60 km

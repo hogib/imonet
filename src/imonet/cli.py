@@ -15,6 +15,7 @@ from imonet.ngl import REGIONS, STEPS, WORKERS, read_steps
 from imonet.train import TrainConfig
 
 SPLITS = {"validation": VALIDATION, "test": TEST}
+METHODS = ["zero", "idw", "idw+noise", "krige", "krige+noise", "gp", "diffusion", "regress", "regress+noise"]
 
 
 def _density(s: str) -> float | None:
@@ -121,13 +122,13 @@ def main(argv: list[str] | None = None) -> None:
     sub = p.add_subparsers(dest="cmd", required=True)
 
     e = sub.add_parser("eval", help="experiment A: generate held-out stations and score them")
-    e.add_argument("method", choices=["zero", "idw", "idw+noise", "krige", "krige+noise", "gp", "diffusion", "regress"])
+    e.add_argument("method", choices=METHODS)
     e.add_argument("--split", choices=list(SPLITS), default="validation")
     e.add_argument("--density", nargs="+", default=[density_name(d) for d in DENSITIES],
                    help="full, or median nearest-neighbour spacing in km (default: full 25 60 100)")
     e.add_argument("--seeds", type=int, default=THIN_SEEDS, help="thinning seeds per thinned density")
     e.add_argument("--samples", type=int, default=32)
-    e.add_argument("--model", type=Path, help="trained model directory (diffusion, regress)")
+    e.add_argument("--model", type=Path, help="trained model directory (diffusion, regress, regress+noise)")
     e.add_argument("--label", help="name of the results (default: the method)")
     e.add_argument("--sampler-steps", type=int, default=32)
     e.add_argument("--guidance", type=float, default=1.0)
@@ -197,19 +198,19 @@ def main(argv: list[str] | None = None) -> None:
     fe.add_argument("--refresh", action="store_true", help="download again even if cached")
 
     c = sub.add_parser("eval-c", help="experiment C: every Türkiye station from the others")
-    c.add_argument("method", choices=["zero", "idw", "idw+noise", "krige", "krige+noise", "gp", "diffusion", "regress"])
+    c.add_argument("method", choices=METHODS)
     c.add_argument("--period", nargs="+", choices=["main", "sparse", "infit"], default=["main"])
     c.add_argument("--samples", type=int, default=32)
-    c.add_argument("--model", type=Path, help="trained model directory (diffusion, regress)")
+    c.add_argument("--model", type=Path, help="trained model directory (diffusion, regress, regress+noise)")
     c.add_argument("--label", help="name of the results (default: the method)")
     c.add_argument("--target-noise", choices=["unknown", "given"], default="unknown")
     c.add_argument("--screen", action="store_true", help="also score the samples screened for outliers")
 
     cs = sub.add_parser("c2st", help="classifier two-sample test of generated against real stations")
-    cs.add_argument("method", choices=["zero", "idw", "idw+noise", "krige", "krige+noise", "gp", "diffusion", "regress"])
+    cs.add_argument("method", choices=METHODS)
     cs.add_argument("--density", nargs="+", default=["full", "60"])
     cs.add_argument("--variant", nargs="+", choices=["marginal", "conditional"], default=["marginal", "conditional"])
-    cs.add_argument("--model", type=Path, help="trained model directory (diffusion, regress)")
+    cs.add_argument("--model", type=Path, help="trained model directory (diffusion, regress, regress+noise)")
     cs.add_argument("--label", help="name of the results (default: the method)")
     cs.add_argument("--target-noise", choices=["unknown", "given"], default="unknown")
     cs.add_argument("--classifier", nargs="+", choices=["features", "cnn"], default=["features", "cnn"])

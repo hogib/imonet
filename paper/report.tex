@@ -524,8 +524,9 @@ lowest within 10,000 steps, while its training error keeps falling.
 \subsection{Baselines}
 \label{sec:baselines}
 
-Six baselines define what the diffusion model has to improve on: three simple ones, and
-three built on a covariance model of the residual field fitted to the training years.
+Seven baselines define what the diffusion model has to improve on: three simple ones,
+three built on a covariance model of the residual field fitted to the training years, and
+the diffusion model's own regression counterpart with noise added.
 \begin{description}
   \item[Zero] predicts zero.
   \item[IDW] predicts the weighted mean of the available neighbours on each day, with
@@ -562,6 +563,11 @@ three built on a covariance model of the residual field fitted to the training y
     station variances of 0.65, 0.41 and 0.80 for east, north and up, in scaled units).
   \item[Kriging + noise] adds noise to the kriging prediction as IDW + noise does, fitted
     to the departures of the neighbours from their own kriging predictions.
+  \item[Regress + noise] adds noise to the prediction of regress
+    (Section~\ref{sec:model}) as IDW + noise does, fitted to the departures of the
+    neighbours from their own regress predictions, with the target's noise level withheld.
+    It shares the diffusion model's network and training data, and asks whether the
+    diffusion model is more than its own best single prediction plus noise.
   \item[Space--time Gaussian process] generates the target's whole window jointly. Each
     component is the sum of three independent parts, each separable in space and time:
     the common mode, the regional part (Mat\'ern, $\ell$ from the kriging fit) and the
@@ -789,7 +795,7 @@ accurate than IDW itself (fast nRMSE 0.567 against 0.560), since the mean of a f
 ensemble retains part of the added noise. The samples are close to calibrated at the
 median station: the 90\% intervals cover 91\% of the fast part and the 50\% intervals
 55--56\%, and the ratio of spread to error of the total is 0.94--0.95. Kriging + noise
-behaves alike (fast CRPS 0.309--0.321).
+behaves alike (fast CRPS 0.309--0.321), and so does regress + noise (0.306--0.316).
 
 \paragraph{The diffusion model is the most accurate generator} The diffusion model has
 the lowest short-period CRPS at every density: 0.297, 0.299, 0.302 and 0.309 for the full
@@ -798,7 +804,9 @@ space--time Gaussian process and 0.308--0.321 for IDW + noise. Paired on the sam
 stations and networks, it is 3.3--4.9\% better than the Gaussian process, 2.7--3.8\%
 better than IDW + noise and 3.3--4.3\% better than kriging + noise, every 95\% interval
 excludes zero, and it is better at 99--105 of the 107 stations
-(Table~\ref{tab:significance}). Its energy score over the three components is also the
+(Table~\ref{tab:significance}). Against regress + noise, built on its own best single
+prediction, the margin is 2.3--3.1\% (better at 99--104 stations, every interval
+excluding zero), so the diffusion samples score better than that mean with fitted noise. Its energy score over the three components is also the
 lowest (0.624 at 60~km, against 0.643 and 0.645 for IDW + noise and the Gaussian
 process). The mean of its samples is as accurate a point prediction as IDW (fast nRMSE
 0.564 and 0.569 with the full network and at 60~km). The lead is not an accident of one
@@ -991,6 +999,7 @@ excess is not made of isolated outliers, and unscreened scores are reported thro
     IDW + noise & 0.78* & 0.80* & 0.78* & 0.82* & 0.80* & 0.81* & 0.83* & 0.87* \\
     kriging + noise & 0.83* & 0.84* & 0.88* & 0.87* & 0.85* & 0.86* & 0.90* & 0.92* \\
     space--time GP & 0.82* & 0.83* & 0.82* & 0.84* & 0.79* & 0.82* & 0.82* & 0.86* \\
+    regress + noise & 0.75* & 0.77* & 0.78* & 0.80* & 0.78* & 0.78* & 0.78* & 0.78* \\
     diffusion & 0.51 & 0.52 & 0.51 & 0.50 & 0.56* & 0.57* & 0.55* & 0.56* \\
     diffusion, level given & 0.52 & 0.51 & 0.51 & 0.51 & 0.54 & 0.53 & 0.55* & 0.57* \\
     \bottomrule
@@ -1000,14 +1009,17 @@ excess is not made of isolated outliers, and unscreened scores are reported thro
 \paragraph{Only the diffusion samples pass for real} The classifier two-sample test
 (Table~\ref{tab:c2st}) separates every Gaussian generator from real stations 78--92\% of
 the time, on its own window and in the context of its neighbours, at every density: real
-stations have structure that Gaussian models do not reproduce. The diffusion samples
+stations have structure that Gaussian models do not reproduce. Regress + noise, whose
+mean comes from the same network and training data as the diffusion model, is separated
+as readily (0.75--0.80). The diffusion samples
 cannot be told apart from real ones on the full network and at 25~km (accuracy
 0.50--0.52), and are separated only weakly at 60 and 100~km (0.53--0.57, significant in
 six of eight cells). The three tests agree in every cell but two: with the noise level
 given at 60~km, the paired test separates the diffusion samples (0.58, $p = 0.02$)
 where the accuracy (0.53--0.54, $p = 0.08$--$0.10$) and the bootstrap do not. A convolutional classifier, the second check, is weaker, but never
 separates the diffusion samples from real ones (0.46--0.52), while it detects the
-Gaussian generators in all 12 of their marginal cells (0.55--0.75). Their CRPS differs
+Gaussian generators in all 12 of their marginal cells (0.55--0.75) and regress + noise in
+three of its four (0.54--0.62). Their CRPS differs
 from the Gaussian process's by a few per cent, but only the Gaussian samples are
 recognisably synthetic. The correlations between the east, north and up components of a
 window are reproduced as well: the medians of the diffusion samples lie within 0.03 of
@@ -1187,7 +1199,8 @@ excluded from training.
 the national network records densely, the diffusion model has the lowest short-period
 CRPS and energy score of all methods (Table~\ref{tab:cscores}): 0.369 without the
 station's noise level and 0.368 with it, against 0.376 and 0.375 for the space--time
-Gaussian process and 0.380 for IDW + noise and kriging + noise. The paired differences to
+Gaussian process, 0.379 for regress + noise and 0.380 for IDW + noise and kriging +
+noise. The paired differences to
 the Gaussian process are $-1.8\%$ in both cases, with 95\% intervals that exclude zero,
 and the diffusion model is better at 135--138 of the 150 compared stations
 (Table~\ref{tab:csignificance}); over the stations in T\"urkiye alone the difference is
@@ -1214,6 +1227,9 @@ difference of the median scores ($-1.1\%$, interval $-2.7$ to $+1.2\%$) does not
 zero; on the sparse network the two are on par. The diffusion samples are also
 heavier-tailed here than the truth: the 99th percentile of their absolute short-period
 values exceeds the truth's by 31\% ($\log_2$ ratio 0.39), against 6\% in the main period.
+Regress + noise falls behind the averages on the sparse network (fast CRPS 0.395 against
+0.385 for IDW + noise); the diffusion model is 10.3\% better than it there (80 of 86
+stations) and 2.6--2.7\% better in the main and in-fit periods.
 
 \paragraph{Distance to the nearest station} The diffusion model has the lowest median
 CRPS in every class of distance to the nearest recording station and in every period,

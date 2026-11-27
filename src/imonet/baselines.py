@@ -16,6 +16,9 @@ get the cube, scale and network through `prepare` before predicting.
   fitted once to the training years.
 - `krige+noise`: `krige` plus noise fitted as for `idw+noise`, to the
   neighbours' departures from their own kriging predictions.
+- `regress+noise` (`imonet.model.methods.RegressNoise`): a trained regress
+  model's prediction plus noise fitted as for `idw+noise`, to the
+  neighbours' departures from their own regress predictions.
 """
 
 from __future__ import annotations
@@ -133,27 +136,42 @@ class MeanPlusNoise(Method):
     def prepare(self, cube, scale, network, ok):
         self.cube, self.scale, self.network, self.ok = cube, scale, network, ok
 
-    def departures(self, batch: dict, i: int) -> tuple[np.ndarray, np.ndarray]:
-        """Each valid neighbour's departure from its own prediction in
-        sample i's window: (K'×L×3, K'×L ok)."""
+    def neighbour_contexts(self, batch: dict, i: int) -> list[tuple[int, dict]]:
+        """(slot, context) of each valid neighbour of sample i, as a target
+        predicted from the network without itself and without sample i's
+        target. The context carries the window's day of year when the batch
+        does (a trained model reads it; the other predictors ignore it)."""
         t0, length = int(batch["t0"][i]), batch["y"].shape[2]
-        es, oks = [], []
+        out = []
         for slot in np.flatnonzero(batch["valid"][i]):
             j = int(batch["nbr"][i, slot])
             net = self.network[(self.network != j) & (self.network != batch["target"][i])]
             ctx = context(self.cube, self.scale, self.cube.lat[j], self.cube.lon[j], t0, net, self.ok,
                           length, batch["y"].shape[1])
-            pred = self.mean({k: v[None] for k, v in ctx.items()})[0]
+            if "doy0" in batch:
+                ctx["doy0"] = batch["doy0"][i]
+            out.append((int(slot), ctx))
+        return out
+
+    def departures(self, batch: dict, i: int) -> tuple[np.ndarray, np.ndarray]:
+        """Each valid neighbour's departure from its own prediction in
+        sample i's window: (K'×L×3, K'×L ok)."""
+        es, oks = [], []
+        for slot, ctx in self.neighbour_contexts(batch, i):
+            pred = self.mean({k: np.asarray(v)[None] for k, v in ctx.items()})[0]
             es.append(batch["y"][i, slot] - pred)
             oks.append(batch["y_ok"][i, slot])
         return np.array(es), np.array(oks)
+
+    def all_departures(self, batch: dict) -> list[tuple[np.ndarray, np.ndarray]]:
+        """`departures` of every sample in the batch."""
+        return [self.departures(batch, i) for i in range(batch["y"].shape[0])]
 
     def sample(self, batch, rng):
         mean = self.mean(batch)
         b, length = mean.shape[0], mean.shape[1]
         out = np.repeat(mean[:, None], self.n_samples, axis=1)
-        for i in range(b):
-            es, oks = self.departures(batch, i)
+        for i, (es, oks) in enumerate(self.all_departures(batch)):
             if not len(es):
                 continue
             ab = [noise_psd(e, ok) for e, ok in zip(es, oks) if ok.mean() > 0.5]
