@@ -1,5 +1,5 @@
 """Large coseismic offsets on validation data (work package P2, `imonet
-eval-steps`; docs/00-design.md §6.3).
+eval-steps`; docs/00-design.md §6.4).
 
 Kahramanmaraş's near-field offsets reach metres, while the largest
 earthquake steps in the training data are about 0.2 m. Before the model is

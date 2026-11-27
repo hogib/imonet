@@ -1,5 +1,5 @@
 """Step removal around catalogued earthquakes (work package P2's fallback;
-docs/00-design.md §6.3).
+docs/00-design.md §6.4).
 
 The amplitude scan (`imonet.experiment_steps`) found that diffusion v3
 passes on a shrinking share of a neighbour's offset once it exceeds about

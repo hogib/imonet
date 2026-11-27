@@ -14,7 +14,7 @@ from imonet.evaluate import RESULTS
 
 DIFFUSION_MODEL = "diffusion-v3"      # the model drawn in example figures
 FIGURES = ("network_map", "thinning", "training", "scores_by_density", "calibration", "correlation", "spectra",
-           "example", "table", "variants", "generators", "noise_models", "significance", "b", "c")
+           "example", "table", "variants", "generators", "noise_models", "significance", "b", "c", "p2")
 
 
 def make_all(cube: Cube, out: Path, results: Path = RESULTS, split: str = "validation",
@@ -62,6 +62,10 @@ def make_all(cube: Cube, out: Path, results: Path = RESULTS, split: str = "valid
         made["c_scores_table"] = C.scores_table(out, results)
         made["c_significance_table"] = C.significance_table(out, results)
         made["c_distance_table"] = C.distance_table(out, results)
+    if "p2" in only:
+        from imonet.figures import experiment_steps as P2
+        made["p2_amplitude"] = P2.amplitude_figure(out, results)
+        made["p2_amplitude_table"] = P2.amplitude_table(out, results)
     for dens in ("full", "60km"):
         if "correlation" in only:
             made[f"correlation_{dens}"] = A.correlation_by_distance(split, dens, out, results)

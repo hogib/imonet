@@ -714,6 +714,53 @@ the offset observed at the station. The window lies in the training years, but t
 held-out stations never entered training, and the stations near the rupture were excluded
 from it in the second half of 2019.
 
+\subsection{Large coseismic offsets}
+\label{sec:steps}
+
+Near the Kahramanmara\c{s} ruptures the coseismic offsets reach metres, whereas the
+largest catalogued earthquake step in the California training data is 0.23~m (four exceed
+0.1~m) and the planted steps of training reach 50~mm. Before the T\"urkiye case study, the
+validation years of California are used to ask whether a method's response to a step in
+its neighbours' series depends on the size of the step. Forty events of instantaneous
+slip (a one-day raised-cosine ramp) are placed on random faults of the Community Fault
+Model with a generic geometry, not modelled on a published earthquake: 20--103~km long
+(median 30~km), from 0--2~km to 10--15~km depth, strike-slip (23 events), reverse (5) or
+oblique (12), on days between May 2020 and August 2021. Each event is planted at six
+amplitudes, 1, 3 and 10~cm and 0.3, 1 and 3~m, by scaling its slip so that its largest
+horizontal offset at any station equals the amplitude. Displacement is linear in slip, so
+the geometry, the targets and the random numbers are the same at every amplitude, and a
+linear method (IDW, kriging, the Gaussian process) responds in proportion by
+construction.
+
+A held-out station is a target of an event if its horizontal offset is at least 5\% of
+the event's largest and it has data on both sides of the step: 123 target--event pairs
+at 39 stations, every event seen by at least one. Each target is generated over one
+256-day window centred on the step, from the network with and without the event and with
+the same random numbers (16 samples), as in experiment B. The offset is measured as at
+Ridgecrest, and the share passed on, $\rho$, is the paired difference of the sample
+offsets projected on the planted horizontal offset. Two further scores look for damage
+elsewhere: the ratio of the samples' noise scale (the robust scale of the short-period
+part) with and without the event, on days more than 30~days from the step; and the leak
+at held-out stations that the event leaves almost still (offset below 1\% of its
+largest) while moving one of their neighbours by at least 10\% of it, measured as the
+paired horizontal offset relative to the neighbours' largest (up to five such stations
+per event, the nearest: 7 on the full network, 147 at 60~km). These two thresholds were
+set before any leak was computed, because stricter ones left no such station on the full
+network. A method passes if at every amplitude (i) its median $\rho$ stays within 20\% of
+its value at 1--3~cm, (ii) its median noise ratio stays within 10\% of one, and (iii) its
+median leak is no larger than the Gaussian process's; this rule was fixed before the
+results. The scan uses the full network and one thinning to 60~km.
+
+As the fallback, catalogued steps can be removed before generation. On the step day,
+each neighbour's offset is estimated by least squares of a line and a step over its days
+within 30~days of the step, the step day and the next left out; the line absorbs the
+tilt that the window's detrending gives a step. The offset is subtracted and the
+neighbour detrended again. The target is generated from the step-free neighbours, and its
+own offset, kriged from the neighbours' estimated offsets with the kriging covariance, is
+added to every sample as a step on the same day. In the scan the event's day is the
+catalogued day, and the removal is applied with and without the event, so that the
+pairing holds.
+
 \subsection{Experiment C: T\"urkiye}
 
 Every station is generated in turn from all the others, its 16 nearest within 300~km, at
@@ -1159,6 +1206,66 @@ it was drawn without reference to Ridgecrest, whose days and near-field stations
 excluded from training.
 
 \FloatBarrier
+\subsection{Large coseismic offsets}
+\label{sec:resultssteps}
+
+\begin{figure}[t]
+  \centering
+  \maybefigure{p2_amplitude}{\linewidth}
+  \caption{Planted coseismic offsets of 1~cm to 3~m (the event's largest horizontal offset
+    at any station). Top: share of the target's offset passed on (median over 123
+    target--event pairs). Bottom: noise scale of the samples on days more than 30~days from
+    the step, with the event relative to without it (median over targets); the grey band
+    is $\pm$10\%. ``Step removal'': the diffusion model with each event's step removed
+    from the neighbours and a kriged offset added back.}
+  \label{fig:steps}
+\end{figure}
+
+\begin{table}[t]
+  \centering
+  \caption{Planted coseismic offsets by amplitude: median share of the offset passed on,
+    median noise ratio away from the step at 3~m, and median leak at stations outside the
+    event relative to their neighbours' largest offset.}
+  \label{tab:steps}
+  \scriptsize
+  \setlength{\tabcolsep}{3pt}
+  \maybetable{p2_amplitude_table}
+\end{table}
+
+\paragraph{The diffusion model passes on less of large offsets} Up to 10~cm the
+diffusion model passes on 0.93--0.97 of the offset on the full network
+(Figure~\ref{fig:steps}, Table~\ref{tab:steps}), close to the Gaussian process (0.99)
+and IDW + noise (1.01); at 0.3~m it passes on 0.70, at 1~m 0.22 and at 3~m 0.09. Grouped
+by the largest offset among a target's neighbours rather than by the event's, its median
+share is 0.92--1.01 below 30~mm, 0.80 at 30--100~mm, 0.39 at 0.1--0.3~m and 0.05 above
+1~m. On the network thinned to 60~km its response is not proportional even to small
+offsets: it passes on 0.26 at 1~cm, 0.51 at 10~cm (ratio to the 1--3~cm value 1.63, 90\%
+interval 1.18--2.06 from a bootstrap over events) and 0.04 at 3~m, whereas the Gaussian
+process passes on 0.13 at every amplitude. Away from the step its noise is unchanged up to
+1~m (ratio at most 1.04) and 1.32 times larger at 3~m on the full network; its leak is
+below the Gaussian process's at every amplitude, in part because it passes on less. It
+fails the rule from 0.3~m on the full network, and at 10~cm, 1~m and 3~m at 60~km. IDW +
+noise passes offsets on in proportion, but its noise, fitted to the neighbours'
+departures from their own prediction, takes up the step: away from it, the noise scale is
+7.6 times the original at 3~m on the full network and 3.4 times at 60~km.
+
+\paragraph{Step removal makes the response proportional} With each step removed from the
+neighbours and its kriged value added back, the diffusion model passes on 0.92 of the
+offset on the full network and 0.10 at 60~km, at every amplitude; its noise away from the
+step changes by at most 2\%, and its leak (0.173 and 0.058) is just below the Gaussian
+process's (0.183 and 0.061). It passes the rule at both densities. At 60~km it then passes
+on less than the diffusion model alone for offsets up to 0.3~m (0.26--0.51) and less than
+the Gaussian process (0.13): the kriging covariance's regional part decays within
+5--21~km, so a step seen by neighbours tens of kilometres away is mostly attributed to
+their own noise, as the Gaussian process attributes it at Ridgecrest. That is the range of
+the Ridgecrest offsets, which the diffusion model alone recovered at 0.61 and kriging +
+noise at 0.12 on the 60~km network (Table~\ref{tab:ridgecrest}). The kriged offset is the
+same in every sample, so the samples' intervals do not widen with the step: on the full
+network the share of planted offsets inside the samples' 90\% range falls from 0.68 at
+1~cm to 0.04 at 3~m, as for the Gaussian process (0.69 to 0.03), whose range does not
+depend on the data either; the diffusion model alone falls from 0.88 to 0.17.
+
+\FloatBarrier
 \subsection{T\"urkiye}
 \label{sec:resultsc}
 
@@ -1290,7 +1397,10 @@ method. Each window's mean and trend are removed before generation and scoring
 window and not the slow part of a station's motion. Signals that grow over months are
 mostly removed with the trend: a planted afterslip event that moves a station by 12~mm
 leaves a detrended signal of 0.4~mm r.m.s. A virtual station's rate, seasonal terms and
-any offset between windows are not generated. Windows are also generated independently,
+any offset between windows are not generated. Coseismic offsets larger than a few centimetres at the neighbours, beyond the planted
+steps of training, are passed on only in part; removing catalogued steps before generation
+restores a proportional response, but with kriging's share of the offset and without its
+uncertainty (Section~\ref{sec:resultssteps}). Windows are also generated independently,
 so consecutive windows are not continuous where they join, and stitching them into long
 series has not been attempted.
 Stations are treated as independent in the paired tests, which makes the bootstrap

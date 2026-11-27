@@ -512,10 +512,63 @@ rupture is generated from the others. Scores:
   neighbour.
 
 The offsets reach metres near the rupture, far beyond anything in training,
-so this tests the input scaling as much as the model. If samples break down
-at these amplitudes, the fallback to compare is scaling each window by its
-neighbours' range rather than by a fixed constant. Any change is recorded
-here first.
+so this tests the input scaling as much as the model. The amplitude scan of
+§6.4 asked this on California first; which configuration runs here is
+decided before the freeze.
+
+### 6.4 P2 — Large coseismic offsets (California validation, before the freeze)
+
+`imonet eval-steps` (`experiment_steps.py`); results in `runs/P2/`.
+
+- **Question.** Does a method's response to a step in its neighbours'
+  series depend on the step's size? The largest listed training step is
+  0.23 m (four above 0.1 m); planted training steps stop at 50 mm.
+- **Events.** 40 events of one-day slip on random CFM faults. The geometry
+  is generic (20–103 km long, top 0–2 km, bottom 10–15 km; strike-slip,
+  reverse and oblique) and modelled on no particular earthquake, so no new
+  citations are needed. The days fall in the validation years.
+- **Amplitudes.** Each event is scaled so that its largest horizontal offset
+  is 1, 3 or 10 cm, or 0.3, 1 or 3 m. Geometry, targets and seeds are the
+  same at every amplitude.
+- **Scores.** Paired as in experiment B:
+  - ρ, the share of the target's offset passed on;
+  - the noise ratio away from the step;
+  - leak at stations the event leaves still while it moves their
+    neighbours (offset < 1% of the largest, a neighbour ≥ 10%; the
+    thresholds were set before any leak was computed).
+- **Rule, fixed beforehand.** At every amplitude:
+  - median ρ within 20% of its 1–3 cm value;
+  - median noise ratio within 10%;
+  - median leak no larger than the GP's.
+
+  `--verdict` applies it.
+- **Fallback order.** Step removal first; retraining only with an explicit
+  go. Step removal (`step_removal.py`, `--remove-steps`), at each catalogued
+  step day:
+  1. estimate each neighbour's offset by least squares of a line plus a step
+     over ±30 days;
+  2. subtract it and re-detrend the neighbour;
+  3. generate the target;
+  4. add the target's offset, kriged from the neighbours' estimates, to
+     every sample.
+
+  It is always applied, never only above a threshold.
+
+**Result (2026-11-27).**
+
+- **v3 alone fails.** It passes on 0.93–0.97 of the offset up to 10 cm, 0.70
+  at 0.3 m and 0.09 at 3 m on the full network. At 60 km it is not
+  proportional even for small offsets: 0.26 at 1 cm, 0.51 at 10 cm, 0.04 at
+  3 m.
+- **v3 with step removal passes at both densities:**
+  - ρ is 0.92 (full) and 0.10 (60 km) at every amplitude;
+  - noise changes by at most 2%;
+  - leak is just under the GP's.
+- **Costs of step removal:**
+  - at 60 km it passes on less than v3 alone up to 0.3 m, and less than the
+    GP (0.13). That is Ridgecrest's range, where v3 alone recovered 0.61;
+  - the kriged offset carries no spread, so the 90% coverage of the offset
+    falls to 0.04 at 3 m (GP 0.03).
 
 ## 7. Code layout
 
@@ -528,6 +581,8 @@ src/imonet/
   network.py     thinning; neighbour selection for any coordinate
   data.py        window sampler, torch Dataset
   transients.py  Gaussian (training) and fault-slip (evaluation) events
+  experiment_steps.py  P2 amplitude scan of planted coseismic steps
+  step_removal.py      remove catalogued steps, generate, add a kriged offset
   model/         neighbour encoder, U-Net denoiser, EDM loss and sampler
   baselines.py   zero, idw, idw+noise, regress
   metrics.py     CRPS, coverage, spectra, classifier test, ρ, spurious signal
@@ -562,7 +617,8 @@ Dependencies: numpy, pandas, scipy, torch, cutde.
   (§4.3), tuned on validation.
 - Window length: 256 days to start. Longer windows reach more of the slow
   part.
-- How to scale inputs for very large offsets (§6.3).
+- Which configuration (v3 alone or with step removal) is frozen for
+  Kahramanmaraş (§6.3, §6.4); the offset's uncertainty under step removal.
 - Excess variability of the first diffusion model (`diffusion-v1`, validation
   2026-10-16): calibrated in the bulk, but 21–26% too wide over the whole
   series at the median station. Resolved as follows (report, "The model

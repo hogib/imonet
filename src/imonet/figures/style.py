@@ -46,6 +46,7 @@ METHODS = {   # name: (label, colour, marker, linestyle)
     "diffusion-v3-unknown": ("diffusion", AQUA, "D", "-"),
     "regress-v2": ("regress", YELLOW, "^", "-"),
     "regress-v2+noise": ("regress + noise", YELLOW, "<", (0, (3, 1.5))),
+    "diffusion-v3-unknown-steprm": ("diffusion + step removal", AQUA, "d", (0, (3, 1.5))),
 }
 # The methods compared in the paper's main figures and tables, in this order.
 MAIN = ("zero", "idw", "idw+noise", "regress-v2", "regress-v2+noise", "krige", "krige+noise", "gp", "diffusion-v3-unknown")

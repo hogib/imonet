@@ -1,0 +1,16 @@
+\begin{tabular}{llrrrrrrrrr}
+\toprule
+ & & \multicolumn{6}{c}{Offset passed on, $\rho$} & Noise & \multicolumn{2}{c}{Leak} \\
+Network & Method & 1~cm & 3~cm & 10~cm & 30~cm & 1~m & 3~m & 3~m & 1~cm & 3~m \\
+\midrule
+full & idw + noise & 1.01 & 1.01 & 1.01 & 1.01 & 1.01 & 1.02 & 7.56 & 0.188 & 0.191 \\
+ & space--time GP & 0.99 & 0.99 & 0.99 & 0.99 & 0.99 & 0.99 & 1.01 & 0.183 & 0.183 \\
+ & diffusion & 0.93 & 0.94 & 0.97 & 0.70 & 0.22 & 0.09 & 1.32 & 0.168 & 0.056 \\
+ & diffusion + step removal & 0.92 & 0.92 & 0.92 & 0.92 & 0.92 & 0.92 & 1.02 & 0.173 & 0.173 \\
+\addlinespace
+60~km & idw + noise & 0.09 & 0.09 & 0.09 & 0.10 & 0.10 & 0.10 & 3.40 & 0.070 & 0.072 \\
+ & space--time GP & 0.13 & 0.13 & 0.13 & 0.13 & 0.13 & 0.13 & 1.02 & 0.061 & 0.061 \\
+ & diffusion & 0.26 & 0.37 & 0.51 & 0.35 & 0.13 & 0.04 & 1.07 & 0.037 & 0.016 \\
+ & diffusion + step removal & 0.10 & 0.10 & 0.10 & 0.10 & 0.10 & 0.10 & 1.01 & 0.058 & 0.058 \\
+\bottomrule
+\end{tabular}
