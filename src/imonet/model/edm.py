@@ -11,6 +11,14 @@ Sampling solves the probability-flow ODE with Heun's method on the σ
 schedule σ_i = (σ_max^{1/ρ} + i/(N−1) (σ_min^{1/ρ} − σ_max^{1/ρ}))^ρ. It is
 deterministic given the initial noise, which comes from a seeded generator,
 so paired runs (experiment B) are exactly repeatable.
+
+Continuation (`known`, work package P3): days of the target already fixed,
+up to a line, are imposed on the denoised estimate at every step. The
+estimate's known days are replaced by the known values plus the line that
+best fits the estimate there, so the window keeps its own detrending frame
+while its shape on those days is the given one. The last step returns the
+denoised estimate, so the output equals the known values plus a line on
+those days.
 """
 
 from __future__ import annotations
@@ -53,6 +61,30 @@ def drop_station_noise(cond: dict, p: float, generator: torch.Generator | None =
     ok = cond["target_noise_ok"]
     keep = torch.rand(ok.shape[0], device=ok.device, generator=generator) >= p
     return cond | {"target_noise_ok": ok & keep}
+
+
+def fit_line(r: torch.Tensor, w: torch.Tensor) -> torch.Tensor:
+    """Least-squares line a + b·t of r (B×L×C) over the days with weight
+    w (B×L, 0 or 1), evaluated on every day (B×L×C)."""
+    length = r.shape[1]
+    t = (torch.arange(length, device=r.device, dtype=torch.float32) - (length - 1) / 2) / length
+    w = w.float()[..., None]
+    tt = t[None, :, None]
+    n, st, stt = w.sum(1), (w * tt).sum(1), (w * tt ** 2).sum(1)          # B×1
+    sr, str_ = (w * r).sum(1), (w * tt * r).sum(1)                         # B×C
+    det = n * stt - st ** 2
+    line = det > 1e-12 * n.clamp(min=1) ** 2
+    b = torch.where(line, (n * str_ - st * sr) / torch.where(line, det, torch.ones_like(det)), torch.zeros_like(sr))
+    a = (sr - b * st) / n.clamp(min=1)
+    return a[:, None, :] + b[:, None, :] * tt
+
+
+def impose(d: torch.Tensor, known: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
+    """d with its days in `mask` (B×L) replaced by `known` plus the line
+    that best fits d − known on those days."""
+    d = d.float()
+    line = fit_line(d - known, mask)
+    return torch.where(mask[..., None], known + line, d)
 
 
 def unconditional(cond: dict) -> dict:
@@ -98,11 +130,13 @@ class EDM:
 
     @torch.no_grad()
     def sample(self, cond: dict, length: int, generator: torch.Generator | None, steps: int = 32,
-               guidance: float = 1.0, noise: torch.Tensor | None = None) -> torch.Tensor:
+               guidance: float = 1.0, noise: torch.Tensor | None = None, known: torch.Tensor | None = None,
+               known_mask: torch.Tensor | None = None) -> torch.Tensor:
         """One sample per row of `cond`: B×L×3. guidance w > 1 uses
         D = D_uncond + w (D_cond − D_uncond). The sampler is deterministic
         given its initial noise: unit Gaussian `noise` (B×L×3) if given,
-        else drawn from `generator`."""
+        else drawn from `generator`. With `known` (B×L×3) and `known_mask`
+        (B×L bool), those days are imposed up to a line (`impose`)."""
         b = cond["valid"].shape[0]
         device = cond["valid"].device
         feats = self.net.encode(cond)
@@ -116,6 +150,8 @@ class EDM:
             if guidance != 1.0:
                 u = self.denoise(x, sig, ucond, ufeats)
                 out = u + guidance * (out - u)
+            if known is not None:
+                out = impose(out, known, known_mask)
             return out
 
         sig = self.schedule(steps, device)

@@ -167,6 +167,16 @@ def main(argv: list[str] | None = None) -> None:
     b.add_argument("--ridgecrest", action="store_true", help="the real 2019 Ridgecrest events instead")
     b.add_argument("--skip-done", action="store_true", help="skip networks that already have results")
 
+    sj = sub.add_parser("eval-stitch", help="P3: stitch generated windows into continuous series "
+                                             "(blend and continuation; validation years)")
+    sj.add_argument("--model", type=Path, required=True, help="a trained diffusion model")
+    sj.add_argument("--density", nargs="+", default=["full", "60"])
+    sj.add_argument("--seed", type=int, default=0, help="thinning seed")
+    sj.add_argument("--samples", type=int, default=16)
+    sj.add_argument("--label", default="diffusion-v3-unknown")
+    sj.add_argument("--c2st-label", default="diffusion-v3-unknown",
+                    help="classifier-test run whose windows and results are the unstitched reference")
+
     st = sub.add_parser("eval-steps", help="P2: coseismic steps planted at amplitudes from 1 cm to 3 m "
                                             "(validation years; does the response depend on the size?)")
     st.add_argument("method", choices=METHODS)
@@ -315,6 +325,19 @@ def main(argv: list[str] | None = None) -> None:
                 seen = df[df.role == "seen"] if len(df) else df
                 say(f"{a.label or a.method} {density_name(d)} s{seed}: rho {seen.rho.median():.3f} (median of "
                     f"{len(seen)} target-events)")
+        return
+    if a.cmd == "eval-stitch":
+        from imonet import stitching
+        from imonet.model.methods import DiffusionMethod
+        say = lambda line: print(line, flush=True)
+        setup = Setup(Cube.load(a.cube), read_steps(a.steps_file))
+        method = DiffusionMethod(a.model, a.samples, target_noise="unknown")
+        if not np.allclose(method.scale, setup.scale, rtol=1e-4):
+            raise ValueError("the model was trained with a different component scale")
+        for d in map(_density, a.density):
+            seed = 0 if d is None else a.seed
+            say(f"=== {a.label} {density_name(d)} s{seed}")
+            stitching.run(setup, method, d, seed, a.label, a.c2st_label, a.results, progress=say)
         return
     if a.cmd == "eval-steps":
         from imonet import experiment_steps as P2

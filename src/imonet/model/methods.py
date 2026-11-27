@@ -55,13 +55,22 @@ class DiffusionMethod(Method):
             noise = torch.cat([torch.randn((self.n_samples, length, 3),
                                            generator=torch.Generator().manual_seed(int(seed)))
                                for seed in batch["item_seed"]]).to(self.device)
+        known = mask = None
+        if "known" in batch:
+            # Continuation (P3): per item and sample, B×m×L×3 known values
+            # and a B×L mask of the days they hold, imposed up to a line.
+            known = torch.as_tensor(np.asarray(batch["known"], dtype=np.float32), device=self.device)
+            known = known.reshape(b * self.n_samples, length, 3)
+            mask = torch.as_tensor(np.asarray(batch["known_ok"], dtype=bool), device=self.device)
+            mask = mask.repeat_interleave(self.n_samples, dim=0)
         chunk = SAMPLE_CHUNK if self.guidance == 1.0 else SAMPLE_CHUNK // 2   # guidance runs the net twice
         out = []
         for a in range(0, b * self.n_samples, chunk):
             part = {k: v[a:a + chunk] for k, v in rep.items()}
             with torch.autocast(self.device.type, dtype=torch.bfloat16, enabled=self.device.type == "cuda"):
                 part_noise = None if noise is None else noise[a:a + chunk]
-                out.append(self.edm.sample(part, length, g, self.steps, self.guidance, part_noise).float())
+                kw = {} if known is None else {"known": known[a:a + chunk], "known_mask": mask[a:a + chunk]}
+                out.append(self.edm.sample(part, length, g, self.steps, self.guidance, part_noise, **kw).float())
         x = torch.cat(out).reshape(b, self.n_samples, length, 3)
         return x.cpu().numpy()
 
