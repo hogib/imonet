@@ -167,6 +167,23 @@ def main(argv: list[str] | None = None) -> None:
     b.add_argument("--ridgecrest", action="store_true", help="the real 2019 Ridgecrest events instead")
     b.add_argument("--skip-done", action="store_true", help="skip networks that already have results")
 
+    st = sub.add_parser("eval-steps", help="P2: coseismic steps planted at amplitudes from 1 cm to 3 m "
+                                            "(validation years; does the response depend on the size?)")
+    st.add_argument("method", choices=METHODS)
+    st.add_argument("--density", nargs="+", default=["full", "60"])
+    st.add_argument("--seed", type=int, default=0, help="thinning seed")
+    st.add_argument("--samples", type=int, default=16)
+    st.add_argument("--model", type=Path)
+    st.add_argument("--label")
+    st.add_argument("--target-noise", choices=["unknown", "given"], default="unknown")
+    st.add_argument("--events", type=int, default=40)
+    st.add_argument("--amplitudes", type=float, nargs="+", help="metres (default 0.01 0.03 0.1 0.3 1 3)")
+    st.add_argument("--remove-steps", action="store_true",
+                    help="remove each event's step from the neighbours and add back a kriged offset (P2 fallback)")
+    st.add_argument("--plan-only", action="store_true", help="plan and save the events, run nothing")
+    st.add_argument("--verdict", action="store_true",
+                    help="apply the P2 decision rule to stored results of --label (against the GP), run nothing")
+
     cp = sub.add_parser("compare", help="paired comparison of two methods, station by station")
     cp.add_argument("a")
     cp.add_argument("b")
@@ -298,6 +315,29 @@ def main(argv: list[str] | None = None) -> None:
                 seen = df[df.role == "seen"] if len(df) else df
                 say(f"{a.label or a.method} {density_name(d)} s{seed}: rho {seen.rho.median():.3f} (median of "
                     f"{len(seen)} target-events)")
+        return
+    if a.cmd == "eval-steps":
+        from imonet import experiment_steps as P2
+        say = lambda line: print(line, flush=True)
+        if a.verdict:
+            pd.set_option("display.width", 200)
+            for d in map(_density, a.density):
+                v = P2.verdict(a.results, a.label or a.method, density=density_name(d), seed=0 if d is None else a.seed)
+                say(f"{a.label or a.method} {density_name(d)}: {'PASS' if v['pass'].all() else 'FAIL'}")
+                say(v.to_string(float_format=lambda x: f"{x:.3f}"))
+            return
+        setup = Setup(Cube.load(a.cube), read_steps(a.steps_file))
+        events = P2.load_or_plan(setup.cube, setup, VALIDATION, "validation", a.events, a.results, say)
+        if a.plan_only:
+            return
+        amps = tuple(a.amplitudes) if a.amplitudes else P2.AMPLITUDES_M
+        for d in map(_density, a.density):
+            seed = 0 if d is None else a.seed
+            df = P2.run(setup, a.method, d, seed, events, amps, a.samples, a.results, a.model, a.label,
+                        a.target_noise, remove_steps=a.remove_steps, progress=say)
+            for amp, s in P2.summarise(df).items() if len(df) else []:
+                say(f"{a.label or a.method} {density_name(d)} s{seed} {amp} m: rho_h {s['rho_h_median']:.3f} "
+                    f"({s['seen']} seen), noise log2 {s['noise_log2_median']:+.3f}, leak {s['leak_median']}")
         return
     if a.cmd == "compare":
         from imonet.significance import compare

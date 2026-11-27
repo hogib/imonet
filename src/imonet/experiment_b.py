@@ -157,7 +157,7 @@ def planted(cube: Cube, ev: Event) -> Cube:
 def _sample_items(method, batch: dict, seeds: np.ndarray) -> np.ndarray:
     """B×m×L×3 samples with each item's randomness from its own seed."""
     from imonet.model.methods import DiffusionMethod
-    if isinstance(method, DiffusionMethod):
+    if isinstance(method, DiffusionMethod) or getattr(method, "seeded_batches", False):
         return method.sample(batch | {"item_seed": seeds}, np.random.default_rng(0))
     parts = [method.sample({k: v[i:i + 1] for k, v in batch.items()}, np.random.default_rng(int(seeds[i])))
              for i in range(len(seeds))]
