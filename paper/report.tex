@@ -647,8 +647,9 @@ series jumped without a listed cause, after 2019 are excluded from scoring (one 
     nearest neighbours. A small convolutional network on the series is a second check,
     and IDW without noise is a positive control. An accuracy of 0.5 means the two are
     indistinguishable; an exact one-sided binomial test gives its significance, since only
-    an accuracy above 0.5 is evidence of a difference, and a paired test
-    and a bootstrap over stations agree with it.
+    an accuracy above 0.5 is evidence of a difference. A paired test, of how often the
+    generated version of a window is scored as more likely generated than the real one,
+    and a bootstrap over stations are reported beside it.
 \end{description}
 Differences between two methods are tested on the same stations and networks. The
 difference of the median summaries has a 95\% interval from a bootstrap over stations
@@ -1002,11 +1003,18 @@ the time, on its own window and in the context of its neighbours, at every densi
 stations have structure that Gaussian models do not reproduce. The diffusion samples
 cannot be told apart from real ones on the full network and at 25~km (accuracy
 0.50--0.52), and are separated only weakly at 60 and 100~km (0.53--0.57, significant in
-six of eight cells). A convolutional classifier, the second check, is weaker, but never
+six of eight cells). The three tests agree in every cell but two: with the noise level
+given at 60~km, the paired test separates the diffusion samples (0.58, $p = 0.02$)
+where the accuracy (0.53--0.54, $p = 0.08$--$0.10$) and the bootstrap do not. A convolutional classifier, the second check, is weaker, but never
 separates the diffusion samples from real ones (0.46--0.52), while it detects the
 Gaussian generators in all 12 of their marginal cells (0.55--0.75). Their CRPS differs
 from the Gaussian process's by a few per cent, but only the Gaussian samples are
-recognisably synthetic.
+recognisably synthetic. The correlations between the east, north and up components of a
+window are reproduced as well: the medians of the diffusion samples lie within 0.03 of
+the truth's for the short-period parts, where the Gaussian generators miss the
+north--up correlation ($-0.01$ against $-0.07$) and spread about 40\% less across
+windows, while for the long-period parts the diffusion samples' east--up correlation is
+weaker than the truth's ($-0.21$ against $-0.29$).
 
 \begin{table}[t]
   \centering
@@ -1027,7 +1035,12 @@ intervals that include zero (Tables~\ref{tab:significance} and~\ref{tab:transien
 validation losses of 0.581 and 0.582. Without the noise level the model trained with
 transients is slightly wider and heavier-tailed (ratio of spread to error 1.19--1.20
 against 1.16, tail 0.17--0.18 against 0.16), as if it allowed for a transient that might
-be present. Regress is likewise unchanged by the transients (within 0.3\%).
+be present. Regress is likewise unchanged by the transients (within 0.3\%). Nor did the
+transients make the samples easier to detect: the classifier two-sample test tells the
+model trained without them from real stations slightly more often than v3, both without
+the noise level (accuracy 0.52--0.60, significant in six of eight cells against four; higher in all eight cells by
+0.00--0.05, with a 95\% station-bootstrap interval that excludes zero in two), and the
+two models' correlations between components agree within 0.02.
 
 \FloatBarrier
 \subsection{Localised signals: planted events and Ridgecrest}

@@ -268,7 +268,7 @@ Left out & 47 stations with a fallback fit (28 on the in-fit cube) & Their fit o
 % ======================================================================
 \section{Classifier two-sample test}
 
-\textbf{Question:} can a classifier tell generated windows from real ones? \textbf{Procedure} \cite{lopezpaz}: real and generated versions of the same held-out windows (validation years), split \emph{by station} into two folds, a classifier trained on one and tested on the other; accuracy 0.5 means indistinguishable, and the binomial distribution gives an exact one-sided p-value (only an accuracy above 0.5 is evidence of a difference, as in the paper). That p-value treats the real and generated versions of a window as independent examples; a paired test (how often the generated version gets the higher score, 1/2 under H0) and a station-block bootstrap are recorded beside it and agree.
+\textbf{Question:} can a classifier tell generated windows from real ones? \textbf{Procedure} \cite{lopezpaz}: real and generated versions of the same held-out windows (validation years), split \emph{by station} into two folds, a classifier trained on one and tested on the other; accuracy 0.5 means indistinguishable, and the binomial distribution gives an exact one-sided p-value (only an accuracy above 0.5 is evidence of a difference, as in the paper). That p-value treats the real and generated versions of a window as independent examples; a paired test (how often the generated version gets the higher score, 1/2 under H0) and a station-block bootstrap are recorded beside it. For the generators of the report's table the three agree in every cell but two: diffusion v3 with the noise level given at 60 km, where the paired test is significant (0.58, $p$ = 0.022 marginal and 0.015 conditional) and the accuracy (0.54 and 0.53, $p$ = 0.085 and 0.10) and the bootstrap (intervals from 0.49) are not. Diffusion v2 has three such cells, all near the threshold (full network marginal, 25 km both).
 
 \begin{settings}
 Windows & 256 days; training windows every 64 days, test windows not overlapping & Overlap adds training data; non-overlapping test windows keep test examples close to independent. \\
@@ -293,6 +293,7 @@ kriging + noise & 0.83* & 0.84* & 0.85* & 0.86* \\
 space--time GP & 0.82* & 0.83* & 0.79* & 0.82* \\
 diffusion v3 & 0.51 & 0.52 & 0.56* & 0.57* \\
 diffusion v3, level given & 0.52 & 0.51 & 0.54 & 0.53 \\
+diffusion v2 (no transients) & 0.54* & 0.52 & 0.57* & 0.60* \\
 \addlinespace
 \multicolumn{5}{l}{\emph{CNN (second check)}} \\
 IDW (no noise) & 0.98* & 0.99* & 0.99* & 1.00* \\
@@ -305,7 +306,7 @@ diffusion v3, level given & 0.46 & 0.48 & 0.49 & 0.50 \\
 \end{tabular}
 \end{center}
 
-At 25 and 100 km (same stations and windows; IDW without noise not run):
+At 25 and 100 km (same stations and windows; IDW without noise not run). Diffusion v2, without the noise level, was tested with the feature classifier only (2026-11-13), with one sample per window as for v3:
 
 \begin{center}\small
 \begin{tabular}{lcccc}
@@ -319,6 +320,7 @@ kriging + noise & 0.88* & 0.87* & 0.90* & 0.92* \\
 space--time GP & 0.82* & 0.84* & 0.82* & 0.86* \\
 diffusion v3 & 0.51 & 0.50 & 0.55* & 0.56* \\
 diffusion v3, level given & 0.51 & 0.51 & 0.55* & 0.57* \\
+diffusion v2 (no transients) & 0.56* & 0.53 & 0.57* & 0.60* \\
 \addlinespace
 \multicolumn{5}{l}{\emph{CNN (second check)}} \\
 IDW + noise & 0.61* & 0.49 & 0.67* & 0.51 \\
@@ -330,7 +332,33 @@ diffusion v3, level given & 0.52 & 0.49 & 0.51 & 0.51 \\
 \end{tabular}
 \end{center}
 
-\textbf{Main findings.} Every Gaussian generator, the space--time GP included, is recognised 78--86\% of the time by the feature classifier: real stations have structure that Gaussian models do not reproduce. Diffusion v3's samples are indistinguishable from real ones on the full network (0.51--0.52). At 60 km the feature classifier separates them weakly without the noise level (0.56--0.57, $p$ = 0.014 and 0.005; paired test 0.62) and not significantly by accuracy with it (0.53--0.54; the paired test gives 0.58, $p \approx 0.02$). Over the four densities the pattern is consistent: diffusion samples cannot be told apart on the full network and at 25 km, and the feature classifier separates them weakly (0.55--0.57) at 60 and 100 km, with the noise level as without it at 100 km. The CNN is weaker: it detects the Gaussian generators in the marginal variant (0.55--0.75) but not always in the conditional one, and never separates diffusion samples from real ones (0.46--0.52). This is the clearest difference between the diffusion model and the GP: their CRPS differ by a few per cent, but only the GP's samples are recognisably synthetic.
+\textbf{Main findings.} Every Gaussian generator, the space--time GP included, is recognised 78--86\% of the time by the feature classifier: real stations have structure that Gaussian models do not reproduce. Diffusion v3's samples are indistinguishable from real ones on the full network (0.51--0.52). At 60 km the feature classifier separates them weakly without the noise level (0.56--0.57, $p$ = 0.014 and 0.005; paired test 0.62) and not significantly by accuracy with it (0.53--0.54; the paired test gives 0.58, $p \approx 0.02$). Over the four densities the pattern is consistent: diffusion samples cannot be told apart on the full network and at 25 km, and the feature classifier separates them weakly (0.55--0.57) at 60 and 100 km, with the noise level as without it at 100 km. The CNN is weaker: it detects the Gaussian generators in the marginal variant (0.55--0.75) but not always in the conditional one, and never separates diffusion samples from real ones (0.46--0.52). Diffusion v2, trained without planted transients, is told from real stations slightly more often than v3: accuracy 0.52--0.60, significant in six of eight cells against v3's four, higher than v3's in all eight cells by 0.00--0.05, with a station-bootstrap interval of the difference that excludes zero in two (25 km marginal, +0.05; 100 km conditional, +0.03). The planted transients did not make the samples easier to detect. This is the clearest difference between the diffusion model and the GP: their CRPS differ by a few per cent, but only the GP's samples are recognisably synthetic.
+
+% ======================================================================
+\section{Checks on the generated windows}
+
+Two doubts about the samples, checked on the windows the classifier test stored (one real and one generated version of every 256-day window of the 103 scored stations, 770 windows, the overlapping training windows included), without sampling anything new (\texttt{imonet check-windows}, results in \texttt{runs/C2ST/checks/}). Intervals are 95\% from a bootstrap over stations (1,000 resamples), so the overlap of windows does not narrow them. The noise level is unknown unless stated.
+
+\textbf{Near-zero days.} In training, the target's missing days are zero before noise is added (\texttt{data.py}, \texttt{edm.py}); the loss ignores them, and at sampling there are no missing days. If the model had learned to imitate gaps, its samples would hold flat stretches near zero. On days with data, the share on which all three components lie within 0.1 of zero (in units of the window's scale) is 0.30\% for real windows and 0.29--0.31\% for v3 (0.30--0.32\% for v2) at every density; runs of two or more such days are at most 0.006\% in every case (real 0.003\%). The Gaussian generators give 0.22--0.31\%. Thresholds of 0.02 and 0.05 give the same picture. \textbf{Finding:} no sign of learned gaps, so no retraining.
+
+\textbf{Correlation between components.} The planted transients of v3 are not elastic (Section~\ref{sec:transients}); do they change how east, north and up move together? For each window, the correlation of each pair of components, for the short-period part (minus the 61-day running median) and the long-period part (the running median); medians over windows, averaged over the four densities:
+
+\begin{center}\small
+\begin{tabular}{llccccc}
+\toprule
+Part & Pair & Real & v3 & v3, level given & v2 & space--time GP \\
+\midrule
+short-period & E--N & $+0.05$ & $+0.06$ & $+0.06$ & $+0.05$ & $+0.03$ \\
+             & E--U & $-0.01$ & $-0.04$ & $-0.04$ & $-0.04$ & $-0.02$ \\
+             & N--U & $-0.07$ & $-0.05$ & $-0.06$ & $-0.06$ & $-0.01$ \\
+long-period  & E--N & $-0.10$ & $-0.11$ & $-0.09$ & $-0.09$ & $-0.12$ \\
+             & E--U & $-0.29$ & $-0.21$ & $-0.22$ & $-0.19$ & $-0.30$ \\
+             & N--U & $+0.29$ & $+0.30$ & $+0.28$ & $+0.29$ & $+0.35$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{Findings.} v3 and v2 agree within 0.02 everywhere: training with planted transients did not change the correlation between components. For the short-period parts, the diffusion samples are within 0.03 of the truth (v2: 0.04); their E--U correlation is more negative by 0.02--0.03 (v2: up to 0.04; interval excluding zero at three of four densities for v3, all four for v2) and their N--U correlation weaker by 0.02--0.03 (v3: all four densities). The Gaussian generators miss the N--U correlation at every density ($-0.01$ against $-0.07$; IDW and kriging + noise alike), and their spread across windows is about 40\% narrower than the truth's (interquartile range 0.08--0.10 against 0.15--0.17, diffusion 0.13--0.17). For the long-period parts, a 256-day window holds few independent values and correlations spread widely (interquartile range about 0.8); the diffusion samples' E--U correlation is weaker than the truth's ($-0.21$ against $-0.29$; interval excluding zero at two of four densities for v3, all four for v2), while the GP matches E--U but overstates N--U ($+0.35$ against $+0.29$).
 
 % ======================================================================
 \section{Decisions that changed, and dead ends}
@@ -373,6 +401,8 @@ uv run imonet eval diffusion --model runs/models/diffusion-v3 --density full 60 
 uv run imonet eval-b diffusion --model runs/models/diffusion-v3 [--ridgecrest]
 uv run imonet eval-c diffusion --model runs/models/diffusion-v3 --period main sparse infit
 uv run imonet c2st diffusion --model runs/models/diffusion-v3
+uv run imonet check-windows diffusion-v3-unknown diffusion-v2-unknown gp \
+    --compare diffusion-v3-unknown diffusion-v2-unknown   # checks on the stored windows
 uv run imonet figures                                    # tables and figures
 \end{verbatim}
 \end{footnotesize}

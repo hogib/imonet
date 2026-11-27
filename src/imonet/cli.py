@@ -214,6 +214,12 @@ def main(argv: list[str] | None = None) -> None:
     cs.add_argument("--target-noise", choices=["unknown", "given"], default="unknown")
     cs.add_argument("--classifier", nargs="+", choices=["features", "cnn"], default=["features", "cnn"])
 
+    cw = sub.add_parser("check-windows", help="near-zero days and component correlations of the classifier "
+                                                "test's stored windows, real against generated (read-only)")
+    cw.add_argument("labels", nargs="+", help="results under runs/C2ST, e.g. diffusion-v3-unknown gp")
+    cw.add_argument("--compare", nargs=2, metavar=("A", "B"),
+                    help="also the feature classifier's accuracy against B minus A on the same windows")
+
     bu = sub.add_parser("build", help="build a region's data cube from the fetched series")
     bu.add_argument("--region", choices=list(REGIONS), required=True)
     bu.add_argument("--out", type=Path, help="default data/cube/<region>.npz")
@@ -225,6 +231,26 @@ def main(argv: list[str] | None = None) -> None:
         return
     if a.cmd == "c2st":
         _c2st(a)
+        return
+    if a.cmd == "check-windows":
+        from imonet import window_checks as W
+        out = a.results / "C2ST" / "checks"
+        setup = Setup(Cube.load(a.cube), read_steps(a.steps_file))
+        scored = {str(s) for s, k in zip(setup.cube.sta, setup.keep) if k}
+        gaps, corrs = W.check(a.results, a.labels, scored, log=lambda line: print(line, flush=True))
+        if gaps.empty:
+            raise SystemExit("check-windows: no stored windows for these labels")
+        pd.set_option("display.width", 200)
+        print(W.write(gaps, out / "near_zero.csv"))
+        print(W.write(corrs, out / "correlations.csv"))
+        print(gaps[gaps.eps == 0.1].groupby("method")[["windows", "real_day", "gen_day", "real_run", "gen_run"]]
+              .mean().to_string(float_format=lambda v: f"{v:.4f}"))
+        print(corrs.groupby(["part", "pair", "method"])[["real_median", "gen_median"]].mean()
+              .unstack("method").round(2).to_string())
+        if a.compare:
+            cmp = W.compare_accuracy(a.results, *a.compare)
+            print(W.write(cmp, out / f"accuracy_{a.compare[1]}_vs_{a.compare[0]}.csv"))
+            print(cmp.to_string(index=False, float_format=lambda v: f"{v:+.3f}"))
         return
     if a.cmd == "eval-c":
         from imonet import experiment_c as C

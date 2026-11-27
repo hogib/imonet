@@ -648,6 +648,20 @@ Dependencies: numpy, pandas, scipy, torch, cutde.
   from the test predictions (`imonet rescore --experiment C2ST`). No
   feature-classifier cell changes significance; the CNN's GP cell at
   100 km (marginal, 0.55) becomes significant.
+- Checks on the stored C2ST windows (2026-11-13, written up 2026-11-27,
+  `imonet check-windows`, runs/C2ST/checks/; 103 stations, 770 windows,
+  station bootstrap). Zeros on missing target days in training: no learned
+  gaps (days with all components within 0.1 of zero: real 0.30%, v3
+  0.29–0.31%, v2 0.30–0.32%; runs of ≥ 2 days ≤ 0.006%); no retrain.
+  E–N–U correlations: v3 and v2 within 0.02 of each other everywhere;
+  short-period diffusion within 0.03 of the truth (v2 0.04), Gaussian
+  generators miss N–U (−0.01 vs −0.07) and spread ~40% less across
+  windows; long-period E–U weaker for diffusion (−0.21 vs −0.29). C2ST of
+  diffusion v2 (features only): 0.52–0.60, significant in 6 of 8 cells
+  (v3: 4), above v3 in all 8 by 0.00–0.05 (interval excludes zero in 2).
+  The binomial, paired and bootstrap tests disagree only at 60 km with the
+  level given (paired p ≈ 0.02, accuracy p 0.08–0.10) and in three
+  near-threshold v2 cells.
 - Experiment C (2026-10-18, `imonet eval-c`, nothing tuned on Türkiye):
   main period 2013–2015 (dense network, fit to 2012): diffusion v3 fast CRPS
   0.369 (level given 0.368) vs GP 0.376 (0.375), IDW/kriging + noise 0.380;
