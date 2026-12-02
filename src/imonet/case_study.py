@@ -1,0 +1,347 @@
+"""The Kahramanmaraş case study (work package P4, `imonet eval-case`;
+docs/00-design.md §6.6). Run once, after the freeze.
+
+Every station of the case-study cube (`turkiye-kahramanmaras`, §3.2) is
+generated from all the others, at the network's own density, as in
+experiment C. Nothing is fitted here: the models and their input scaling,
+the kriging and space–time GP covariances and IDW's length scale come from
+California (`run` refuses to start without the fitted files). With
+`remove_steps` the method is wrapped in step removal (`imonet.
+step_removal`) with 2023-02-06 as its one step day.
+
+Parts:
+
+- offsets (Part 1): one 256-day window centred on 2023-02-06. A station's
+  offset is the mean of the first SPAN_DAYS days with data from day +2 on,
+  within days +2 to +31, minus the mean of the last SPAN_DAYS days with
+  data up to day −3, within days −32 to −3, with at least MIN_DAYS on each
+  side; with complete data, the measure used at Ridgecrest (`experiment_b.
+  offset`). Truth and every sample are measured on the same days of the
+  same detrended window. Flagged stations (short fits) are scored and
+  marked, and the scoring QC is not applied: the scores are in mm.
+- noise (Part 4): the fast-part scores of experiment A on the window's days
+  more than 30 days from an M ≥ 6 step of the station, for stations with at
+  least MIN_NOISE_DAYS such days. These are normalised scores, so flagged
+  stations are left out and the scoring QC applies, as in experiment A.
+
+Results: runs/P4/<label>/offsets/{targets.csv, summary.json} and
+runs/P4/<label>/noise/{stations.csv, summary.json}, each summary with a
+provenance record. A part that has a summary is not run again.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from imonet import rupture
+from imonet.cube import NORMAL, Cube
+from imonet.data import WINDOW_DAYS
+from imonet.evaluate import RESULTS, Prediction, Setup, method_for, predict, range_windows, score, screened
+from imonet.experiment_c import COUNTRY, CUBES, DENSITY_KM, reference
+from imonet.metrics import summarise
+from imonet.provenance import record
+from imonet.significance import paired
+
+FOLDER = "P4"
+CUBE = "turkiye-kahramanmaras"
+MAINSHOCK = np.datetime64("2023-02-06")
+WINDOW = ("2023-01-07", "2024-02-05")          # 30 days before to 365 after, as the main cube's exclusion
+BEFORE, AFTER = (-32, -3), (2, 31)             # days from the mainshock searched for the two means, inclusive
+SPAN_DAYS, MIN_DAYS = 10, 5                    # days averaged on each side; fewest accepted
+MIN_OFFSET_MM = 5.0                            # summaries use stations with at least this real horizontal offset
+RUPTURE_BINS_KM = (0.0, 50.0, 100.0, 200.0, 400.0, np.inf)
+NEIGHBOUR_BINS_KM = (0.0, 25.0, 50.0, 100.0, np.inf)
+NEAR_KM = 100.0                                # stations listed one by one
+MIN_NOISE_DAYS = 90
+FITTED = ("krige_covariance.json", "gp_model.json", "idw_tuning.json")   # runs/A, fitted on California
+
+
+# --------------------------------------------------------------------------- setup
+
+
+def setup_for(steps: pd.DataFrame, root: Path = RESULTS, cubes: Path = CUBES) -> Setup:
+    """The case-study cube with California's input scale and typical noise;
+    the scoring QC (Part 4) checks the days of the window."""
+    cube = Cube.load(cubes / f"{CUBE}.npz")
+    ref = reference(root)
+    days = pd.DatetimeIndex(cube.days)
+    in_window = np.asarray((days >= pd.Timestamp(WINDOW[0])) & (days <= pd.Timestamp(WINDOW[1])))
+    return Setup(cube, steps, scale=np.asarray(ref["scale"]), typical=np.asarray(ref["typical"]), qc_days=in_window)
+
+
+def mainshock_day(cube: Cube) -> int:
+    hit = np.flatnonzero(cube.days == MAINSHOCK)
+    if not len(hit):
+        raise ValueError(f"the cube has no {MAINSHOCK}")
+    return int(hit[0])
+
+
+def method_of(setup: Setup, method_name: str, n_samples: int = 16, root: Path = RESULTS,
+              model_dir: Path | None = None, target_noise: str = "unknown", remove_steps: bool = False):
+    """(method, what to record about it). Refuses to fit anything on the
+    case-study cube: the fitted files of experiment A must exist."""
+    for name in FITTED:
+        if not (root / "A" / name).exists():
+            raise FileNotFoundError(f"{root / 'A' / name}: fitted on California by experiment A, needed here")
+    method, extra = method_for(setup, method_name, DENSITY_KM, n_samples, root, model_dir, target_noise=target_noise)
+    if remove_steps:
+        from imonet.evaluate import kriging_covariance
+        from imonet.step_removal import RAMP_DAYS, STEP_SPAN, StepRemoved
+        method = StepRemoved(method, kriging_covariance(setup, root), step_days=(mainshock_day(setup.cube),))
+        extra["step_removal"] = {"span_days": STEP_SPAN, "ramp_days": RAMP_DAYS, "step_days": [str(MAINSHOCK)]}
+    return method, extra
+
+
+def _provenance(root: Path, cubes: Path, model_dir: Path | None, rupture_path: Path | None, parameters: dict,
+                argv: list[str] | None) -> dict:
+    inputs = [cubes / f"{CUBE}.npz", root / "C" / "reference.json", *[root / "A" / n for n in FITTED]]
+    if model_dir is not None:
+        inputs += [Path(model_dir) / "checkpoint.pt", Path(model_dir) / "config.json"]
+    if rupture_path is not None:
+        inputs.append(rupture_path)
+    return record(parameters, inputs, argv)
+
+
+def _write(out: Path, summary: dict, tables: dict[str, pd.DataFrame]) -> None:
+    """Tables first, the summary last and by renaming: it marks a finished part."""
+    out.mkdir(parents=True, exist_ok=True)
+    for name, df in tables.items():
+        df.to_csv(out / name, index=False)
+    tmp = out / "summary.json.tmp"
+    tmp.write_text(json.dumps(summary, indent=1, default=str))
+    tmp.replace(out / "summary.json")
+
+
+def _refuse_rerun(out: Path) -> None:
+    if (out / "summary.json").exists():
+        raise FileExistsError(f"{out / 'summary.json'} exists: a part that produced scores is not run again "
+                              "(docs/00-design.md §6.6)")
+
+
+# --------------------------------------------------------------------------- Part 1: coseismic offsets
+
+
+def offset_days(ok: np.ndarray, centre: int, span: int = SPAN_DAYS, min_days: int = MIN_DAYS):
+    """(days before, days after) averaged for the offset at `centre`, as
+    indices into `ok` (L bool): the last `span` days with data in BEFORE and
+    the first `span` in AFTER. None with fewer than `min_days` on a side."""
+    d = np.arange(len(ok))
+    before = np.flatnonzero(ok & (d >= centre + BEFORE[0]) & (d <= centre + BEFORE[1]))[-span:]
+    after = np.flatnonzero(ok & (d >= centre + AFTER[0]) & (d <= centre + AFTER[1]))[:span]
+    if len(before) < min_days or len(after) < min_days:
+        return None
+    return before, after
+
+
+def offset(x: np.ndarray, before: np.ndarray, after: np.ndarray) -> np.ndarray:
+    """Mean over the days `after` minus mean over the days `before` (…×L×3 → …×3)."""
+    return x[..., after, :].mean(axis=-2) - x[..., before, :].mean(axis=-2)
+
+
+def offset_rows(cube: Cube, pred: Prediction, t0: int, centre: int, days: dict[int, tuple], dist: dict | None,
+                fit_kind: dict[str, str] | None = None) -> pd.DataFrame:
+    """One row per target of `pred` (one window from day t0): the real and
+    the generated offset and how they compare."""
+    nearest = {r["ti"]: (float(np.min(r["dist_km"])) if len(r["dist_km"]) else np.nan, int(len(r["nbr"])))
+               for r in pred.windows}
+    cols = slice(t0 - pred.days[0], t0 - pred.days[0] + WINDOW_DAYS)
+    rows = []
+    for ti, s in enumerate(pred.targets):
+        s = int(s)
+        before, after = days[s]
+        truth, samples = pred.truth[ti, cols], pred.samples[:, ti, cols]
+        obs, gen = offset(truth, before, after), offset(samples, before, after)        # 3, m×3
+        if not (np.isfinite(obs).all() and np.isfinite(gen).all()):
+            continue
+        mean = gen.mean(axis=0)
+        lo, hi = np.quantile(gen, [0.05, 0.95], axis=0, method="weibull") if len(gen) > 1 else (mean, mean)
+        raw = offset(cube.r[s, t0:t0 + WINDOW_DAYS].astype(np.float64), before, after)
+        name = str(cube.sta[s])
+        row = {"station": name, "country": str(cube.country[s]) if len(cube.country) else "",
+               "flagged": bool(cube.fallback_fit[s]) if len(cube.fallback_fit) else False,
+               "fit": (fit_kind or {}).get(name, "standard")}
+        if dist is not None:
+            row |= {f"rupture_{k}": float(v[s]) for k, v in dist.items()}
+        row |= {"nearest_km": nearest.get(ti, (np.nan, 0))[0], "neighbours": nearest.get(ti, (np.nan, 0))[1],
+                "before_first": int(before[0] - centre), "before_last": int(before[-1] - centre),
+                "after_first": int(after[0] - centre), "after_last": int(after[-1] - centre),
+                "before_days": int(len(before)), "after_days": int(len(after)),
+                **{f"observed_{c}": float(obs[k]) for k, c in enumerate("enu")},
+                **{f"generated_{c}": float(mean[k]) for k, c in enumerate("enu")},
+                "observed_h_mm": float(np.hypot(*obs[:2])),
+                "observed_undetrended_h_mm": float(np.hypot(*raw[:2])),
+                "recovered_h": float((mean[:2] @ obs[:2]) / max(obs[:2] @ obs[:2], 1e-9)),
+                "error_h_mm": float(np.hypot(*(mean[:2] - obs[:2]))),
+                "inside90_h": float(np.mean((obs[:2] >= lo[:2]) & (obs[:2] <= hi[:2])))}
+        rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def _medians(sub: pd.DataFrame) -> dict:
+    return {"stations": int(len(sub)), "flagged": int(sub.flagged.sum()) if len(sub) else 0,
+            "recovered_h_median": float(sub.recovered_h.median()) if len(sub) else None,
+            "error_h_mm_median": float(sub.error_h_mm.median()) if len(sub) else None,
+            "observed_h_mm_median": float(sub.observed_h_mm.median()) if len(sub) else None,
+            "inside90_h": float(sub.inside90_h.mean()) if len(sub) else None}
+
+
+def _by_bins(sub: pd.DataFrame, column: str, edges: tuple) -> dict:
+    out = {}
+    for lo, hi in zip(edges[:-1], edges[1:]):
+        name = f"{lo:g}-{hi:g}km" if np.isfinite(hi) else f"over{lo:g}km"
+        out[name] = _medians(sub[(sub[column] >= lo) & (sub[column] < hi)]) if column in sub else _medians(sub.iloc[:0])
+    return out
+
+
+def summarise_offsets(df: pd.DataFrame) -> dict:
+    """Medians over the stations with a real horizontal offset of at least
+    MIN_OFFSET_MM: all of them, by distance to the rupture and by distance
+    to the nearest neighbour; and the stations within NEAR_KM one by one."""
+    out: dict = {"targets": int(len(df))}
+    if df.empty:
+        return out
+    sub = df[df.observed_h_mm >= MIN_OFFSET_MM]
+    out |= {"min_offset_mm": MIN_OFFSET_MM, "all": _medians(sub),
+            "by_rupture_km": _by_bins(sub, "rupture_km", RUPTURE_BINS_KM),
+            "by_nearest_km": _by_bins(sub, "nearest_km", NEIGHBOUR_BINS_KM)}
+    if "rupture_km" in df:
+        near = df[df.rupture_km < NEAR_KM].sort_values("rupture_km")
+        out["near"] = near[["station", "rupture_km", "flagged", "after_first", "observed_h_mm", "recovered_h",
+                            "error_h_mm", "inside90_h"]].to_dict("records")
+    return out
+
+
+def run_offsets(setup: Setup, method, label: str, traces: dict | None, root: Path = RESULTS, seed: int = 0,
+                extra: dict | None = None, fit_kind: dict[str, str] | None = None, provenance: dict | None = None,
+                progress=None) -> pd.DataFrame:
+    """Part 1. `traces` (`rupture.load`) gives the distances to the rupture;
+    without them the summaries by rupture distance are empty."""
+    out = root / FOLDER / label / "offsets"
+    _refuse_rerun(out)
+    t_start = time.time()
+    cube = setup.cube
+    t = mainshock_day(cube)
+    t0, centre = t - WINDOW_DAYS // 2, WINDOW_DAYS // 2
+    if t0 < 0 or t0 + WINDOW_DAYS > cube.n_days:
+        raise ValueError("the cube does not hold a whole window around the mainshocks")
+    ok = cube.avail[:, t0:t0 + WINDOW_DAYS]
+    days = {s: d for s in range(cube.n_sta) if (d := offset_days(ok[s], centre)) is not None}
+    if not days:
+        raise ValueError("no station has data on both sides of the mainshocks")
+    net = cube.stations(NORMAL)                     # every station; predict leaves out the target
+    pred = predict(method, cube, setup.scale, np.array(sorted(days)), net, None, seed, noise_log=setup.noise_log,
+                   progress=progress, windows=[(t0, t0)])
+    dist = rupture.distances(cube.lat, cube.lon, traces) if traces else None
+    df = offset_rows(cube, pred, t0, centre, days, dist, fit_kind)
+    summary = {"method": label, "part": "offsets", "cube": CUBE, "mainshock": str(MAINSHOCK),
+               "window_first_day": str(cube.days[t0]), "samples": method.n_samples, "seed": seed,
+               "network_stations": int(len(net)), **(extra or {}), **summarise_offsets(df),
+               "seconds": round(time.time() - t_start, 1), "provenance": provenance}
+    _write(out, summary, {"targets.csv": df})
+    return df
+
+
+# --------------------------------------------------------------------------- Part 4: noise away from the earthquakes
+
+
+def run_noise(setup: Setup, method, label: str, root: Path = RESULTS, seed: int = 0, extra: dict | None = None,
+              provenance: dict | None = None, progress=None) -> dict:
+    """Part 4: experiment A's scores over the window, summarised over the
+    stations with at least MIN_NOISE_DAYS days in the fast part (days more
+    than 30 from an M ≥ 6 step of the station). Samples of a method with
+    more than one are screened as the cube's series were, as in experiment C."""
+    out = root / FOLDER / label / "noise"
+    _refuse_rerun(out)
+    t_start = time.time()
+    cube = setup.cube
+    days = pd.DatetimeIndex(cube.days)
+    first = int(days.searchsorted(pd.Timestamp(WINDOW[0])))
+    stop = int(days.searchsorted(pd.Timestamp(WINDOW[1]), side="right"))
+    net = cube.stations(NORMAL)
+    pred = predict(method, cube, setup.scale, net, net, None, seed, noise_log=setup.noise_log, progress=progress,
+                   windows=range_windows(first, stop))
+    share = None
+    if method.n_samples > 1:
+        pred, share = screened(pred)
+    per, _ = score(cube, pred, setup.station_scale, setup.skip, setup.keep, noise=setup.noise)
+    pos = {int(s): ti for ti, s in enumerate(pred.targets)}
+    index = {str(n): i for i, n in enumerate(cube.sta)}
+    fast_days = []
+    for name in per["station"].astype(str) if len(per) else []:
+        s = index[name]
+        cells = np.isfinite(pred.truth[pos[s]]).all(axis=1) & np.isfinite(pred.samples[0, pos[s]]).all(axis=1)
+        fast_days.append(int((cells & ~setup.skip[s, pred.days]).sum()))
+    per = per.assign(fast_days=fast_days, country=[str(cube.country[index[n]]) if len(cube.country) else ""
+                                                   for n in per["station"].astype(str)] if len(per) else [])
+    kept = per[per.fast_days >= MIN_NOISE_DAYS] if len(per) else per
+    scores = kept.drop(columns=["fast_days", "country"]) if len(kept) else kept
+    summary = {"method": label, "part": "noise", "cube": CUBE, "window": list(WINDOW), "samples": method.n_samples,
+               "seed": seed, "screened": share, "min_fast_days": MIN_NOISE_DAYS,
+               "scorable_stations": int(setup.keep.sum()), "qc_dropped": int(len(setup.qc_dropped)),
+               "flagged_left_out": setup.fallback_left_out, "scored_stations": int(len(per)),
+               **(extra or {}), **summarise(scores),
+               "turkiye": summarise(scores[(kept.country == COUNTRY).to_numpy()]) if len(kept) else {},
+               "seconds": round(time.time() - t_start, 1), "provenance": provenance}
+    _write(out, summary, {"stations.csv": per})
+    return summary
+
+
+# --------------------------------------------------------------------------- driver and comparison
+
+
+def run(steps: pd.DataFrame, method_name: str, label: str | None = None, parts: tuple[str, ...] = ("offsets", "noise"),
+        n_samples: int = 16, root: Path = RESULTS, cubes: Path = CUBES, model_dir: Path | None = None,
+        target_noise: str = "unknown", remove_steps: bool = False, rupture_path: Path = rupture.RUPTURE,
+        seed: int = 0, argv: list[str] | None = None, progress=None) -> dict:
+    """The parts asked for, for one method; returns part → summary."""
+    label = label or (method_name + ("+step-removal" if remove_steps else ""))
+    for part in parts:
+        _refuse_rerun(root / FOLDER / label / part)                # before anything is generated
+    setup = setup_for(steps, root, cubes)
+    method, extra = method_of(setup, method_name, n_samples, root, model_dir, target_noise, remove_steps)
+    extra = {"kind": method_name, "remove_steps": remove_steps, **extra}
+    traces = rupture.load(rupture_path) if "offsets" in parts else None
+    meta = cubes / f"{CUBE}.json"
+    fit_kind: dict[str, str] = {}
+    if meta.exists():
+        built = json.loads(meta.read_text())
+        fit_kind = {s: "short" for s in built.get("short_fit", [])} | {s: "rate_only" for s in built.get("rate_only_fit", [])}
+    prov = _provenance(root, cubes, model_dir, rupture_path if "offsets" in parts else None,
+                       {"method": method_name, "label": label, "parts": list(parts), "samples": n_samples,
+                        "target_noise": target_noise, "remove_steps": remove_steps, "seed": seed}, argv)
+    done = {}
+    if "offsets" in parts:
+        df = run_offsets(setup, method, label, traces, root, seed, extra, fit_kind, prov, progress)
+        done["offsets"] = json.loads((root / FOLDER / label / "offsets" / "summary.json").read_text())
+        if progress:
+            a = done["offsets"].get("all", {})
+            progress(f"{label} offsets: {len(df)} stations, {a.get('stations')} with at least {MIN_OFFSET_MM:g} mm; "
+                     f"recovered {a.get('recovered_h_median')}, error {a.get('error_h_mm_median')} mm")
+    if "noise" in parts:
+        done["noise"] = run_noise(setup, method, label, root, seed, extra, prov, progress)
+        if progress:
+            progress(f"{label} noise: {done['noise'].get('stations')} stations, "
+                     f"crps_fast {done['noise'].get('crps_fast')}")
+    return done
+
+
+def compare(a: str, b: str, root: Path = RESULTS, seed: int = 0) -> dict:
+    """Paired comparison of the horizontal offset errors of two runs over
+    the stations both scored with a real offset of at least MIN_OFFSET_MM
+    (`significance.paired`: difference of medians with a station bootstrap,
+    and the sign test). Negative differences mean `a` is better."""
+    da, db = (pd.read_csv(root / FOLDER / x / "offsets" / "targets.csv").set_index("station") for x in (a, b))
+    both = da.index.intersection(db.index)
+    both = both[(da.loc[both, "observed_h_mm"] >= MIN_OFFSET_MM).to_numpy()]
+    if not len(both):
+        raise ValueError(f"{a} and {b} share no station with an offset of {MIN_OFFSET_MM:g} mm")
+    res = {"a": a, "b": b, "score": "error_h_mm", "min_offset_mm": MIN_OFFSET_MM,
+           **paired(da.loc[both, "error_h_mm"].to_numpy()[:, None, None],
+                    db.loc[both, "error_h_mm"].to_numpy()[:, None, None], seed)}
+    (root / FOLDER / f"compare_{a}_vs_{b}.json").write_text(json.dumps(res, indent=1))
+    return res

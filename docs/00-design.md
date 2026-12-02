@@ -193,9 +193,12 @@ By distance to the mapped surface rupture of either earthquake:
 - The year after the earthquakes is recorded for at least 180 days at 30
   stations only, 11 of them within 200 km.
 
-These counts by distance come from a one-off script on the rupture file in
-`~/Downloads/rupture_geo` (the `simple_fault` layer), which is not in
-`data/` yet. The case-study code (§6.3) has to reproduce them.
+Distances are to the `simple_fault` traces of the USGS data release
+doi:10.5066/P985I7U2 (v1.1; `imonet.rupture`, installed by `imonet fetch
+rupture --file …` from a file downloaded by hand and checked against its
+hash). The counts were first made with a one-off script; `imonet.
+case_study` and `imonet.rupture` reproduce the same ten stations and
+distances within 100 km.
 
 ## 4. Training
 
@@ -684,8 +687,9 @@ protocol is §6.6; it is run once, after the freeze.
 
 Protocol agreed 2026-12-02, before the freeze and before any displacement
 in the window was looked at. The station counts below come from days of
-data alone. No code exists yet; it is written and tested on synthetic data
-and on the Ridgecrest window before the freeze.
+data alone. Code: `imonet eval-case` (`case_study.py`), Parts 1 and 4 and
+the comparison, tested on a synthetic cube with a planted step; Parts 2
+and 3 are not written yet.
 
 **Setup**
 
@@ -796,9 +800,10 @@ validation.
 Test tables are reported beside the validation tables. No choice is made
 on them.
 
-To do before the freeze: `imonet c2st` has no `--split` option and takes
-the validation years (`c2st.py`, `make_windows`); `eval`, `compare`,
-`rescore` and `report` accept `--split test`, but no test runs them on it.
+`imonet eval` and `imonet c2st` take `--split test` (`tests/
+test_test_split.py` runs both on a synthetic cube's test days); the
+classifier test's results then go to `runs/C2ST-test/`, apart from the
+validation ones.
 
 ## 7. Code layout
 
@@ -814,6 +819,9 @@ src/imonet/
   experiment_steps.py  P2 amplitude scan of planted coseismic steps
   step_removal.py      remove catalogued steps, generate, add a kriged offset
   stitching.py         P3 windows into long series: blend and continuation
+  case_study.py        P4 Kahramanmaraş: offsets and noise in the window (`imonet eval-case`)
+  rupture.py           the Kahramanmaraş fault traces and distances to them
+  provenance.py        the record a run writes about itself
   model/         neighbour encoder, U-Net denoiser, EDM loss and sampler
   baselines.py   zero, idw, idw+noise, regress
   metrics.py     CRPS, coverage, spectra, classifier test, ρ, spurious signal

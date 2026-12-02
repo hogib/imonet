@@ -37,7 +37,9 @@ Here:
 
 Results: runs/C2ST/<label>/<density>/<variant>/{summary.json,
 examples.csv}; the generated windows are kept in runs/C2ST/<label>/<density>/
-windows.npz, so that both variants and reruns use the same samples.
+windows.npz, so that both variants and reruns use the same samples. The
+test period's results (`--split test`) go to runs/C2ST-test/ in the same
+layout (`folder`), apart from the validation ones.
 """
 
 from __future__ import annotations
@@ -65,6 +67,11 @@ N_NEIGHBOURS = 4
 VARIANTS = ("marginal", "conditional")
 
 
+def folder(split_name: str = "validation") -> str:
+    """The results folder of a split under the results root."""
+    return "C2ST" if split_name == "validation" else f"C2ST-{split_name}"
+
+
 @dataclass
 class TrainConfig:
     classifier: str = "features"   # "features" (logistic regression on summary features) or "cnn"
@@ -84,16 +91,18 @@ class TrainConfig:
 
 
 def make_windows(setup: Setup, method_name: str, density: float | None, seed: int = 0, root: Path = RESULTS,
-                 model_dir: Path | None = None, target_noise: str = "unknown", progress=None) -> dict:
-    """Real and generated windows of the held-out stations in the validation
-    years: dict of arrays real, fake (N×L×3, scaled, 0 where missing), ok
-    (N×L), nbr (N×K×L×3), nbr_ok (N×K×L), station (N), t0 (N), test (N bool:
-    on the non-overlapping grid)."""
+                 model_dir: Path | None = None, target_noise: str = "unknown", progress=None,
+                 split: int = VALIDATION) -> dict:
+    """Real and generated windows of the held-out stations in the days of
+    `split` (the validation years; the test period for the final report):
+    dict of arrays real, fake (N×L×3, scaled, 0 where missing), ok (N×L),
+    nbr (N×K×L×3), nbr_ok (N×K×L), station (N), t0 (N), test (N bool: on the
+    non-overlapping grid)."""
     cube = setup.cube
     method, _ = method_for(setup, method_name, density, 1, root, model_dir, target_noise=target_noise)
     net = network(cube, density, seed)
     targets = cube.stations(HELD_OUT)
-    days = np.flatnonzero(cube.split_day == VALIDATION)
+    days = np.flatnonzero(cube.split_day == split)
     a, b = int(days[0]), int(days[-1]) + 1
     out = {k: [] for k in ("real", "fake", "ok", "nbr", "nbr_ok", "station", "t0", "test")}
     for off in range(0, WINDOW_DAYS, STRIDE):

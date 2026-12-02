@@ -32,6 +32,15 @@ def _fetch(a) -> None:
     if a.what == "cfm":
         say(f"fault model extracted to {ngl.fetch_cfm(refresh=a.refresh)}")
         return
+    if a.what == "rupture":
+        from imonet import rupture
+        if not a.file:
+            raise SystemExit("fetch rupture: give --file, the simple_fault zip or GeoJSON downloaded from "
+                             f"https://doi.org/{rupture.SOURCE['doi']}")
+        path = rupture.install(a.file)
+        traces = rupture.load(path)
+        say(f"{path}: " + ", ".join(f"M{m:g} {len(p)} points" for m, p in sorted(traces.items(), reverse=True)))
+        return
     if a.what == "meta":
         for path in ngl.fetch_metadata(refresh=a.refresh):
             say(f"{path} ({path.stat().st_size / 1e6:.1f} MB)")
@@ -89,7 +98,7 @@ def _c2st(a) -> None:
     setup = Setup(Cube.load(a.cube), read_steps(a.steps_file))
     label = a.label or a.method
     for d in map(_density, a.density):
-        base = a.results / "C2ST" / label / density_name(d)
+        base = a.results / c2st.folder(a.split) / label / density_name(d)
         cached = base / "windows.npz"
         if cached.exists():
             with np.load(cached) as z:
@@ -99,7 +108,8 @@ def _c2st(a) -> None:
                 say(f"{label} {density_name(d)}: {dropped} cached stations no longer scored, left out")
         else:
             say(f"{label} {density_name(d)}: generating windows")
-            w = c2st.make_windows(setup, a.method, d, 0, a.results, a.model, a.target_noise, progress=say)
+            w = c2st.make_windows(setup, a.method, d, 0, a.results, a.model, a.target_noise, progress=say,
+                                  split=SPLITS[a.split])
             base.mkdir(parents=True, exist_ok=True)
             np.savez_compressed(cached, **w)
         say(f"{label} {density_name(d)}: {len(w['t0'])} windows of {len(set(w['station']))} stations")
@@ -219,8 +229,10 @@ def main(argv: list[str] | None = None) -> None:
 
     fe = sub.add_parser("fetch", help="download data into data/ (meta: NGL station table and steps; "
                                        "series: daily .tenv3 of a region's stations; cfm: SCEC fault model; "
-                                       "borders: Natural Earth country polygons)")
-    fe.add_argument("what", choices=["meta", "series", "cfm", "borders"])
+                                       "borders: Natural Earth country polygons; rupture: the Kahramanmaraş "
+                                       "fault traces, from a file downloaded by hand)")
+    fe.add_argument("what", choices=["meta", "series", "cfm", "borders", "rupture"])
+    fe.add_argument("--file", type=Path, help="for rupture: the downloaded simple_fault zip or GeoJSON")
     fe.add_argument("--region", choices=list(REGIONS), help="for series: the region's stations")
     fe.add_argument("--stations", nargs="+", help="for series: these station ids instead of a region")
     fe.add_argument("--workers", type=int, default=WORKERS, help="parallel downloads (NGL is a university server)")
@@ -235,6 +247,19 @@ def main(argv: list[str] | None = None) -> None:
     c.add_argument("--target-noise", choices=["unknown", "given"], default="unknown")
     c.add_argument("--screen", action="store_true", help="also score the samples screened for outliers")
 
+    ca = sub.add_parser("eval-case", help="P4: the Kahramanmaraş case study, run once after the freeze "
+                                          "(docs/00-design.md §6.6)")
+    ca.add_argument("method", nargs="?", choices=METHODS)
+    ca.add_argument("--parts", nargs="+", choices=["offsets", "noise"], default=["offsets", "noise"])
+    ca.add_argument("--samples", type=int, default=16)
+    ca.add_argument("--model", type=Path, help="trained model directory (diffusion, regress, regress+noise)")
+    ca.add_argument("--label", help="name of the results (default: the method, +step-removal with --remove-steps)")
+    ca.add_argument("--target-noise", choices=["unknown", "given"], default="unknown")
+    ca.add_argument("--remove-steps", action="store_true",
+                    help="wrap the method in step removal, with 2023-02-06 as the step day")
+    ca.add_argument("--compare", nargs=2, metavar=("A", "B"),
+                    help="instead of a run: paired comparison of the offset errors of two finished runs")
+
     cs = sub.add_parser("c2st", help="classifier two-sample test of generated against real stations")
     cs.add_argument("method", choices=METHODS)
     cs.add_argument("--density", nargs="+", default=["full", "60"])
@@ -243,6 +268,8 @@ def main(argv: list[str] | None = None) -> None:
     cs.add_argument("--label", help="name of the results (default: the method)")
     cs.add_argument("--target-noise", choices=["unknown", "given"], default="unknown")
     cs.add_argument("--classifier", nargs="+", choices=["features", "cnn"], default=["features", "cnn"])
+    cs.add_argument("--split", choices=list(SPLITS), default="validation",
+                    help="the days the windows are taken from; test results go to runs/C2ST-test")
 
     cw = sub.add_parser("check-windows", help="near-zero days and component correlations of the classifier "
                                                 "test's stored windows, real against generated (read-only)")
@@ -298,6 +325,21 @@ def main(argv: list[str] | None = None) -> None:
         return
     if a.cmd == "fetch":
         _fetch(a)
+        return
+    if a.cmd == "eval-case":
+        from imonet import case_study
+        say = lambda line: print(line, flush=True)
+        if a.compare:
+            r = case_study.compare(*a.compare, a.results)
+            say(f"{r['a']} against {r['b']}, horizontal offset error over {r['stations']} stations: "
+                f"{r['a_value']:.1f} against {r['b_value']:.1f} mm, difference {r['difference']:+.1f} "
+                f"[{r['ci_low']:+.1f}, {r['ci_high']:+.1f}]; {r['a']} better at {r['a_better_stations']} of "
+                f"{r['compared_stations']}, sign test p = {r['sign_p']:.2g}")
+            return
+        if not a.method:
+            raise SystemExit("eval-case: give a method, or --compare A B")
+        case_study.run(read_steps(a.steps_file), a.method, a.label, tuple(a.parts), a.samples, a.results,
+                       model_dir=a.model, target_noise=a.target_noise, remove_steps=a.remove_steps, progress=say)
         return
     if a.cmd == "report":
         with pd.option_context("display.width", 200, "display.max_columns", 30, "display.precision", 3):
