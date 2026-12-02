@@ -15,14 +15,5 @@ wheels/
 # Results of imonet runs
 /runs/
 
-# Generated figures and tables (imonet figures)
-/figures/
-
-# Notes build by-products (the .tex is tracked)
-/notes/*.pdf
-/notes/*.log
-/notes/*.aux
-/notes/*.toc
-/notes/*.out
 paper/
 

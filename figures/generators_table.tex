@@ -1,0 +1,11 @@
+\begin{tabular}{lrrrrrrrrr}
+\toprule
+Method & CRPS$_f$ & Energy & Cov.$_{90,f}$ & S/E & S/E$_\mathrm{pool}$ & Scale & Tail & PSD$_{64\text{--}128}$ & $|\Delta r|$ \\
+\midrule
+idw + noise & 0.312 & 0.648 & 0.910 & 0.953 & 0.837 & 0.122 & -0.028 & 0.013 & 0.036 \\
+krige + noise & 0.312 & 0.650 & 0.911 & 0.961 & 0.841 & 0.030 & -0.109 & -0.055 & 0.005 \\
+space–time GP & 0.313 & 0.648 & 0.924 & 1.030 & 0.909 & 0.118 & -0.044 & 0.034 & 0.009 \\
+regress + noise & 0.310 & 0.641 & 0.908 & 0.948 & 0.834 & 0.071 & -0.065 & 0.005 & 0.024 \\
+diffusion & 0.300 & 0.632 & 0.932 & 1.190 & 1.076 & 0.046 & 0.186 & 0.052 & 0.004 \\
+\bottomrule
+\end{tabular}

@@ -10,7 +10,6 @@ import pandas as pd
 
 from imonet.cube import CALIFORNIA, HELD_OUT, TEST, VALIDATION, Cube
 from imonet.evaluate import DENSITIES, RESULTS, THIN_SEEDS, Setup, density_name, report, run
-from imonet.figures import FIGURES
 from imonet.ngl import REGIONS, STEPS, WORKERS, read_steps
 from imonet.train import TrainConfig
 
@@ -210,10 +209,10 @@ def main(argv: list[str] | None = None) -> None:
     r = sub.add_parser("report", help="print the experiment A table")
     r.add_argument("--split", choices=list(SPLITS), default="validation")
 
-    f = sub.add_parser("figures", help="figures and result tables")
-    f.add_argument("--out", type=Path, default=Path("figures"))
-    f.add_argument("--split", choices=list(SPLITS), default="validation")
-    f.add_argument("--only", nargs="+", choices=FIGURES, default=list(FIGURES))
+    ex = sub.add_parser("export", help="plain data for drawing into runs/export/: the network and its thinnings, "
+                                       "example windows, nearest recording stations of experiment C")
+    ex.add_argument("--only", nargs="+", choices=["network", "examples", "distances"],
+                    default=["network", "examples", "distances"])
 
     fe = sub.add_parser("fetch", help="download data into data/ (meta: NGL station table and steps; "
                                        "series: daily .tenv3 of a region's stations; cfm: SCEC fault model; "
@@ -388,11 +387,11 @@ def main(argv: list[str] | None = None) -> None:
         from imonet.evaluate import rescore
         print(f"rescored {rescore(Cube.load(a.cube), a.split, a.results)} runs")
         return
-    if a.cmd == "figures":
-        from imonet.figures import make_all
-        made = make_all(Cube.load(a.cube), a.out, a.results, a.split, tuple(a.only))
-        for name, path in made.items():
-            print(f"{name:24s} {path if path else 'skipped (no results yet)'}")
+    if a.cmd == "export":
+        from imonet.export import export
+        made = export(a.cube, a.results, only=tuple(a.only), progress=lambda line: print(line, flush=True))
+        if not any(made.values()):
+            raise SystemExit("export: nothing written (inputs missing)")
         return
 
     if a.cmd == "train":

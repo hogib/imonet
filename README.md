@@ -27,10 +27,14 @@ Results of runs go to `runs/` (not tracked).
 
 When a scoring rule changes, `imonet rescore` (experiment A) and `imonet
 rescore --experiment B` recompute the stored summaries without new samples;
-the classifier test filters its cached windows when rerun. The tables the
-documents `\input` then follow from `imonet figures`, but numbers quoted in
-the prose of `notes/technical-notes.tex` and `docs/00-design.md` do not: grep them for the old headline values before
-committing a rescore.
+the classifier test filters its cached windows when rerun. Numbers quoted in
+the prose of `docs/00-design.md` do not follow: grep it for the old headline
+values before committing a rescore.
+
+`imonet export` writes plain data for drawing into `runs/export/` (the
+network and its thinnings, example windows, the nearest recording stations
+of experiment C), with a provenance record, so that plots can be made
+without the cube or a model.
 
 ## License
 

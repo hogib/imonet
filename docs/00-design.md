@@ -632,7 +632,7 @@ src/imonet/
   metrics.py     CRPS, coverage, spectra, classifier test, ρ, spurious signal
   train.py
   evaluate.py
-  figures/       figures and result tables (`imonet figures`)
+  export.py      plain data for drawing, into runs/export/ (`imonet export`)
   cli.py
 tests/           unit tests on synthetic data
 docs/            this document and later design notes
