@@ -19,14 +19,33 @@ Parts:
   offset`). Truth and every sample are measured on the same days of the
   same detrended window. Flagged stations (short fits) are scored and
   marked, and the scoring QC is not applied: the scores are in mm.
+- postseismic (Part 2): in the same window and the same samples, the
+  displacement 30, 60 and 90 days after the mainshocks (mean of 11 days
+  centred there) relative to days +2 to +11. A step tilts the line that
+  the window's detrending removes, by about 1.5 × step / 256 per day, so a
+  method that passes on only part of the step would differ from the truth
+  by that tilt alone. A least-squares line and step are therefore removed
+  first (`destep`), from the truth and from every sample by the same fit on
+  the same days. The fit also takes part of the real postseismic motion,
+  from both alike.
+- year (Part 3, descriptive, no score): the stations within YEAR_KM of the
+  rupture with at least YEAR_MIN_DAYS days after the mainshocks, as
+  continuous series by continuation (`imonet.stitching`), from the start of
+  Part 1's window to the end of the case-study window, kept with the real
+  series for drawing. Diffusion alone only: continuation was validated
+  without step removal (§6.5), and the two were never tested together.
 - noise (Part 4): the fast-part scores of experiment A on the window's days
   more than 30 days from an M ≥ 6 step of the station, for stations with at
   least MIN_NOISE_DAYS such days. These are normalised scores, so flagged
   stations are left out and the scoring QC applies, as in experiment A.
 
-Results: runs/P4/<label>/offsets/{targets.csv, summary.json} and
-runs/P4/<label>/noise/{stations.csv, summary.json}, each summary with a
-provenance record. A part that has a summary is not run again.
+Parts 1 and 2 share one set of samples, generated for the same list of
+stations whichever of the two is asked for.
+
+Results under runs/P4/<label>/: offsets/{targets.csv, summary.json},
+postseismic/{targets.csv, summary.json}, year/{series.npz, summary.json},
+noise/{stations.csv, summary.json}; each summary has a provenance record.
+A part that has a summary is not run again.
 """
 
 from __future__ import annotations
@@ -58,6 +77,11 @@ RUPTURE_BINS_KM = (0.0, 50.0, 100.0, 200.0, 400.0, np.inf)
 NEIGHBOUR_BINS_KM = (0.0, 25.0, 50.0, 100.0, np.inf)
 NEAR_KM = 100.0                                # stations listed one by one
 MIN_NOISE_DAYS = 90
+REFERENCE = (2, 11)                            # Part 2: days the later displacements are relative to, inclusive
+LATER_DAYS, LATER_HALF = (30, 60, 90), 5       # Part 2: centres of the later means, and days either side
+RAMP_DAYS = 2                                  # the mainshock day and the next are left out of the line-and-step fit
+YEAR_KM, YEAR_MIN_DAYS = 200.0, 180            # Part 3: which stations are drawn
+PARTS = ("offsets", "postseismic", "year", "noise")
 FITTED = ("krige_covariance.json", "gp_model.json", "idw_tuning.json")   # runs/A, fitted on California
 
 
@@ -153,6 +177,8 @@ def offset_rows(cube: Cube, pred: Prediction, t0: int, centre: int, days: dict[i
     rows = []
     for ti, s in enumerate(pred.targets):
         s = int(s)
+        if s not in days:                           # a target of Part 2 only
+            continue
         before, after = days[s]
         truth, samples = pred.truth[ti, cols], pred.samples[:, ti, cols]
         obs, gen = offset(truth, before, after), offset(samples, before, after)        # 3, m×3
@@ -216,34 +242,208 @@ def summarise_offsets(df: pd.DataFrame) -> dict:
     return out
 
 
+class Window:
+    """The window of Parts 1 and 2: 256 days centred on the mainshocks, the
+    stations either part measures, and their samples (`generate`)."""
+
+    def __init__(self, cube: Cube):
+        t = mainshock_day(cube)
+        self.t0, self.centre = t - WINDOW_DAYS // 2, WINDOW_DAYS // 2
+        if self.t0 < 0 or self.t0 + WINDOW_DAYS > cube.n_days:
+            raise ValueError("the cube does not hold a whole window around the mainshocks")
+        ok = cube.avail[:, self.t0:self.t0 + WINDOW_DAYS]
+        self.offset_days = {s: d for s in range(cube.n_sta) if (d := offset_days(ok[s], self.centre)) is not None}
+        self.later_days = {s: d for s in range(cube.n_sta) if (d := later_days(ok[s], self.centre)) is not None}
+        self.targets = np.array(sorted(set(self.offset_days) | set(self.later_days)), dtype=int)
+        if not len(self.targets):
+            raise ValueError("no station has data on both sides of the mainshocks")
+        self.pred: Prediction | None = None
+
+    def generate(self, setup: Setup, method, seed: int = 0, progress=None) -> Prediction:
+        """The samples of every target, once: both parts read the same ones."""
+        if self.pred is None:
+            cube = setup.cube
+            net = cube.stations(NORMAL)             # every station; predict leaves out the target
+            self.pred = predict(method, cube, setup.scale, self.targets, net, None, seed,
+                                noise_log=setup.noise_log, progress=progress, windows=[(self.t0, self.t0)])
+        return self.pred
+
+
 def run_offsets(setup: Setup, method, label: str, traces: dict | None, root: Path = RESULTS, seed: int = 0,
                 extra: dict | None = None, fit_kind: dict[str, str] | None = None, provenance: dict | None = None,
-                progress=None) -> pd.DataFrame:
+                progress=None, window: Window | None = None) -> pd.DataFrame:
     """Part 1. `traces` (`rupture.load`) gives the distances to the rupture;
     without them the summaries by rupture distance are empty."""
     out = root / FOLDER / label / "offsets"
     _refuse_rerun(out)
     t_start = time.time()
     cube = setup.cube
-    t = mainshock_day(cube)
-    t0, centre = t - WINDOW_DAYS // 2, WINDOW_DAYS // 2
-    if t0 < 0 or t0 + WINDOW_DAYS > cube.n_days:
-        raise ValueError("the cube does not hold a whole window around the mainshocks")
-    ok = cube.avail[:, t0:t0 + WINDOW_DAYS]
-    days = {s: d for s in range(cube.n_sta) if (d := offset_days(ok[s], centre)) is not None}
-    if not days:
-        raise ValueError("no station has data on both sides of the mainshocks")
-    net = cube.stations(NORMAL)                     # every station; predict leaves out the target
-    pred = predict(method, cube, setup.scale, np.array(sorted(days)), net, None, seed, noise_log=setup.noise_log,
-                   progress=progress, windows=[(t0, t0)])
+    window = window or Window(cube)
+    pred = window.generate(setup, method, seed, progress)
     dist = rupture.distances(cube.lat, cube.lon, traces) if traces else None
-    df = offset_rows(cube, pred, t0, centre, days, dist, fit_kind)
+    df = offset_rows(cube, pred, window.t0, window.centre, window.offset_days, dist, fit_kind)
     summary = {"method": label, "part": "offsets", "cube": CUBE, "mainshock": str(MAINSHOCK),
-               "window_first_day": str(cube.days[t0]), "samples": method.n_samples, "seed": seed,
-               "network_stations": int(len(net)), **(extra or {}), **summarise_offsets(df),
+               "window_first_day": str(cube.days[window.t0]), "samples": method.n_samples, "seed": seed,
+               "network_stations": int(cube.n_sta), **(extra or {}), **summarise_offsets(df),
                "seconds": round(time.time() - t_start, 1), "provenance": provenance}
     _write(out, summary, {"targets.csv": df})
     return df
+
+
+# --------------------------------------------------------------------------- Part 2: early postseismic motion
+
+
+def later_days(ok: np.ndarray, centre: int, min_days: int = MIN_DAYS):
+    """(reference days, {day → days averaged}) for Part 2, as indices into
+    `ok`: the days with data in REFERENCE and within LATER_HALF of each of
+    LATER_DAYS, where there are at least `min_days`. None without the
+    reference or without any later span."""
+    d = np.arange(len(ok))
+    ref = np.flatnonzero(ok & (d >= centre + REFERENCE[0]) & (d <= centre + REFERENCE[1]))
+    if len(ref) < min_days:
+        return None
+    later = {}
+    for tau in LATER_DAYS:
+        span = np.flatnonzero(ok & (d >= centre + tau - LATER_HALF) & (d <= centre + tau + LATER_HALF))
+        if len(span) >= min_days:
+            later[tau] = span
+    return (ref, later) if later else None
+
+
+def destep(x: np.ndarray, ok: np.ndarray, centre: int, ramp: int = RAMP_DAYS) -> np.ndarray:
+    """x (…×L×3) minus its least-squares constant, line and step after day
+    `centre`, fitted on the days in `ok` (L bool) outside [centre, centre +
+    ramp) and removed on every day. One fit for every series: the same
+    linear map of the truth and of each sample."""
+    d = np.arange(x.shape[-2], dtype=np.float64)
+    tau = (d - centre) / x.shape[-2]
+    design = np.stack([np.ones_like(tau), tau, (d >= centre + ramp).astype(np.float64)], axis=1)   # L×3
+    use = ok & ~((d >= centre) & (d < centre + ramp))
+    if use.sum() < 3 or not design[use, 2].any() or design[use, 2].all():
+        raise ValueError("too few days on one side of the step to fit a line and a step")
+    coef = np.linalg.pinv(design[use]) @ x[..., use, :]            # …×3×3: constant, line and step per component
+    return x - design @ coef
+
+
+def postseismic_rows(cube: Cube, pred: Prediction, t0: int, centre: int, days: dict[int, tuple], dist: dict | None,
+                     fit_kind: dict[str, str] | None = None) -> pd.DataFrame:
+    """One row per target and later day: the real and the generated
+    displacement since the reference days, after `destep`."""
+    nearest = {r["ti"]: float(np.min(r["dist_km"])) if len(r["dist_km"]) else np.nan for r in pred.windows}
+    cols = slice(t0 - pred.days[0], t0 - pred.days[0] + WINDOW_DAYS)
+    rows = []
+    for ti, s in enumerate(pred.targets):
+        s = int(s)
+        if s not in days:
+            continue
+        ref, later = days[s]
+        ok = cube.avail[s, t0:t0 + WINDOW_DAYS]
+        truth = destep(pred.truth[ti, cols].astype(np.float64), ok, centre)
+        samples = destep(pred.samples[:, ti, cols].astype(np.float64), ok, centre)
+        name = str(cube.sta[s])
+        for tau, span in later.items():
+            obs, gen = offset(truth, ref, span), offset(samples, ref, span)
+            if not (np.isfinite(obs).all() and np.isfinite(gen).all()):
+                continue
+            mean = gen.mean(axis=0)
+            lo, hi = np.quantile(gen, [0.05, 0.95], axis=0, method="weibull") if len(gen) > 1 else (mean, mean)
+            row = {"station": name, "day": int(tau), "country": str(cube.country[s]) if len(cube.country) else "",
+                   "flagged": bool(cube.fallback_fit[s]) if len(cube.fallback_fit) else False,
+                   "fit": (fit_kind or {}).get(name, "standard")}
+            if dist is not None:
+                row |= {f"rupture_{k}": float(v[s]) for k, v in dist.items()}
+            row |= {"nearest_km": nearest.get(ti, np.nan), "reference_days": int(len(ref)), "days": int(len(span)),
+                    **{f"observed_{c}": float(obs[k]) for k, c in enumerate("enu")},
+                    **{f"generated_{c}": float(mean[k]) for k, c in enumerate("enu")},
+                    "observed_h_mm": float(np.hypot(*obs[:2])),
+                    "recovered_h": float((mean[:2] @ obs[:2]) / max(obs[:2] @ obs[:2], 1e-9)),
+                    "error_h_mm": float(np.hypot(*(mean[:2] - obs[:2]))),
+                    "inside90_h": float(np.mean((obs[:2] >= lo[:2]) & (obs[:2] <= hi[:2])))}
+            rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def summarise_postseismic(df: pd.DataFrame) -> dict:
+    """Per later day, the summaries of Part 1 over the stations with a real
+    horizontal displacement of at least MIN_OFFSET_MM."""
+    out: dict = {"targets": int(df.station.nunique()) if len(df) else 0, "min_offset_mm": MIN_OFFSET_MM}
+    for tau in LATER_DAYS:
+        day = df[df.day == tau] if len(df) else df
+        sub = day[day.observed_h_mm >= MIN_OFFSET_MM] if len(day) else day
+        out[f"day_{tau}"] = {"targets": int(len(day)), "all": _medians(sub) if len(day) else {},
+                             "by_rupture_km": _by_bins(sub, "rupture_km", RUPTURE_BINS_KM) if len(day) else {},
+                             "by_nearest_km": _by_bins(sub, "nearest_km", NEIGHBOUR_BINS_KM) if len(day) else {}}
+    return out
+
+
+def run_postseismic(setup: Setup, method, label: str, traces: dict | None, root: Path = RESULTS, seed: int = 0,
+                    extra: dict | None = None, fit_kind: dict[str, str] | None = None,
+                    provenance: dict | None = None, progress=None, window: Window | None = None) -> pd.DataFrame:
+    """Part 2, on the samples of Part 1."""
+    out = root / FOLDER / label / "postseismic"
+    _refuse_rerun(out)
+    t_start = time.time()
+    cube = setup.cube
+    window = window or Window(cube)
+    pred = window.generate(setup, method, seed, progress)
+    dist = rupture.distances(cube.lat, cube.lon, traces) if traces else None
+    df = postseismic_rows(cube, pred, window.t0, window.centre, window.later_days, dist, fit_kind)
+    summary = {"method": label, "part": "postseismic", "cube": CUBE, "mainshock": str(MAINSHOCK),
+               "window_first_day": str(cube.days[window.t0]), "reference_days": list(REFERENCE),
+               "later_days": list(LATER_DAYS), "later_half_width": LATER_HALF, "ramp_days": RAMP_DAYS,
+               "samples": method.n_samples, "seed": seed, **(extra or {}), **summarise_postseismic(df),
+               "seconds": round(time.time() - t_start, 1), "provenance": provenance}
+    _write(out, summary, {"targets.csv": df})
+    return df
+
+
+# --------------------------------------------------------------------------- Part 3: the year after, for drawing
+
+
+def year_targets(cube: Cube, dist_km: np.ndarray) -> np.ndarray:
+    """Stations within YEAR_KM of the rupture with at least YEAR_MIN_DAYS
+    days of data from the day after the mainshocks to the window's end."""
+    days = pd.DatetimeIndex(cube.days)
+    after = np.asarray((days > pd.Timestamp(MAINSHOCK)) & (days <= pd.Timestamp(WINDOW[1])))
+    return np.flatnonzero((dist_km < YEAR_KM) & (cube.avail[:, after].sum(axis=1) >= YEAR_MIN_DAYS))
+
+
+def run_year(setup: Setup, method, label: str, traces: dict, root: Path = RESULTS, seed: int = 0,
+             extra: dict | None = None, provenance: dict | None = None, progress=None) -> dict:
+    """Part 3: continuous series by continuation for `year_targets`, kept
+    with the real series (series.npz: `samples` S×m×T×3 mm, in the frame of
+    their first window, which is detrended; `truth` S×T×3 mm, the cube's
+    residuals as they are, NaN where missing). No score."""
+    from imonet import stitching
+    out = root / FOLDER / label / "year"
+    _refuse_rerun(out)
+    t_start = time.time()
+    cube = setup.cube
+    dist = rupture.distances(cube.lat, cube.lon, traces)
+    targets = year_targets(cube, dist["km"])
+    if not len(targets):
+        raise ValueError("no station near the rupture records the year after the mainshocks")
+    first = mainshock_day(cube) - WINDOW_DAYS // 2
+    stop = int(pd.DatetimeIndex(cube.days).searchsorted(pd.Timestamp(WINDOW[1]), side="right"))
+    net = cube.stations(NORMAL)
+    method.prepare(cube, setup.scale, net, cube.avail)
+    st = stitching.generate(setup, method, targets, net, first, stop, seed, progress=progress)
+    out.mkdir(parents=True, exist_ok=True)
+    tmp = out / "series.tmp.npz"
+    np.savez_compressed(tmp, station=cube.sta[targets], lat=cube.lat[targets], lon=cube.lon[targets],
+                        rupture_km=dist["km"][targets], days=cube.days[first:stop],
+                        samples=(st.series["continue"] * setup.scale).astype(np.float32),
+                        truth=cube.r[targets, first:stop], ok=cube.avail[targets, first:stop],
+                        window_starts=np.array(st.starts), joins=np.array([a for a, _ in st.joins["continue"]]),
+                        mainshock_index=np.array(mainshock_day(cube) - first))
+    tmp.replace(out / "series.npz")
+    summary = {"method": label, "part": "year", "cube": CUBE, "stations": [str(s) for s in cube.sta[targets]],
+               "rupture_km": [round(float(d), 1) for d in dist["km"][targets]], "first_day": str(cube.days[first]),
+               "last_day": str(cube.days[stop - 1]), "window_starts": [str(cube.days[s]) for s in st.starts],
+               "stitching": "continue", "samples": method.n_samples, "seed": seed, **(extra or {}),
+               "seconds": round(time.time() - t_start, 1), "provenance": provenance}
+    _write(out, summary, {})
+    return summary
 
 
 # --------------------------------------------------------------------------- Part 4: noise away from the earthquakes
@@ -294,34 +494,59 @@ def run_noise(setup: Setup, method, label: str, root: Path = RESULTS, seed: int 
 # --------------------------------------------------------------------------- driver and comparison
 
 
-def run(steps: pd.DataFrame, method_name: str, label: str | None = None, parts: tuple[str, ...] = ("offsets", "noise"),
+def default_parts(method_name: str, remove_steps: bool) -> tuple[str, ...]:
+    """Every part the method can run: the year after (Part 3) is drawn for
+    the diffusion model alone."""
+    return tuple(p for p in PARTS if p != "year" or (method_name == "diffusion" and not remove_steps))
+
+
+def run(steps: pd.DataFrame, method_name: str, label: str | None = None, parts: tuple[str, ...] | None = None,
         n_samples: int = 16, root: Path = RESULTS, cubes: Path = CUBES, model_dir: Path | None = None,
         target_noise: str = "unknown", remove_steps: bool = False, rupture_path: Path = rupture.RUPTURE,
         seed: int = 0, argv: list[str] | None = None, progress=None) -> dict:
-    """The parts asked for, for one method; returns part → summary."""
+    """The parts asked for (default: `default_parts`), for one method;
+    returns part → summary."""
+    parts = default_parts(method_name, remove_steps) if parts is None else tuple(parts)
+    if "year" in parts and "year" not in default_parts(method_name, remove_steps):
+        raise ValueError("the year after (Part 3) is drawn for the diffusion model without step removal only: "
+                         "continuation was validated for that alone (docs/00-design.md §6.5, §6.6)")
     label = label or (method_name + ("+step-removal" if remove_steps else ""))
     for part in parts:
         _refuse_rerun(root / FOLDER / label / part)                # before anything is generated
     setup = setup_for(steps, root, cubes)
     method, extra = method_of(setup, method_name, n_samples, root, model_dir, target_noise, remove_steps)
     extra = {"kind": method_name, "remove_steps": remove_steps, **extra}
-    traces = rupture.load(rupture_path) if "offsets" in parts else None
+    needs_rupture = bool({"offsets", "postseismic", "year"} & set(parts))
+    traces = rupture.load(rupture_path) if needs_rupture else None
     meta = cubes / f"{CUBE}.json"
     fit_kind: dict[str, str] = {}
     if meta.exists():
         built = json.loads(meta.read_text())
         fit_kind = {s: "short" for s in built.get("short_fit", [])} | {s: "rate_only" for s in built.get("rate_only_fit", [])}
-    prov = _provenance(root, cubes, model_dir, rupture_path if "offsets" in parts else None,
+    prov = _provenance(root, cubes, model_dir, rupture_path if needs_rupture else None,
                        {"method": method_name, "label": label, "parts": list(parts), "samples": n_samples,
                         "target_noise": target_noise, "remove_steps": remove_steps, "seed": seed}, argv)
     done = {}
+    window = Window(setup.cube) if {"offsets", "postseismic"} & set(parts) else None
     if "offsets" in parts:
-        df = run_offsets(setup, method, label, traces, root, seed, extra, fit_kind, prov, progress)
+        df = run_offsets(setup, method, label, traces, root, seed, extra, fit_kind, prov, progress, window)
         done["offsets"] = json.loads((root / FOLDER / label / "offsets" / "summary.json").read_text())
         if progress:
             a = done["offsets"].get("all", {})
             progress(f"{label} offsets: {len(df)} stations, {a.get('stations')} with at least {MIN_OFFSET_MM:g} mm; "
                      f"recovered {a.get('recovered_h_median')}, error {a.get('error_h_mm_median')} mm")
+    if "postseismic" in parts:
+        df = run_postseismic(setup, method, label, traces, root, seed, extra, fit_kind, prov, progress, window)
+        done["postseismic"] = json.loads((root / FOLDER / label / "postseismic" / "summary.json").read_text())
+        if progress:
+            progress(f"{label} postseismic: {df.station.nunique() if len(df) else 0} stations; " + "; ".join(
+                f"day {tau}: {done['postseismic'][f'day_{tau}'].get('all', {}).get('stations')} with at least "
+                f"{MIN_OFFSET_MM:g} mm" for tau in LATER_DAYS))
+    if "year" in parts:
+        done["year"] = run_year(setup, method, label, traces, root, seed, extra, prov, progress)
+        if progress:
+            progress(f"{label} year: {len(done['year']['stations'])} stations, {done['year']['first_day']} to "
+                     f"{done['year']['last_day']}")
     if "noise" in parts:
         done["noise"] = run_noise(setup, method, label, root, seed, extra, prov, progress)
         if progress:

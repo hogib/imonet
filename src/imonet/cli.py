@@ -250,7 +250,8 @@ def main(argv: list[str] | None = None) -> None:
     ca = sub.add_parser("eval-case", help="P4: the Kahramanmaraş case study, run once after the freeze "
                                           "(docs/00-design.md §6.6)")
     ca.add_argument("method", nargs="?", choices=METHODS)
-    ca.add_argument("--parts", nargs="+", choices=["offsets", "noise"], default=["offsets", "noise"])
+    ca.add_argument("--parts", nargs="+", choices=["offsets", "postseismic", "year", "noise"],
+                    help="default: all; the year after (Part 3) for diffusion without --remove-steps only")
     ca.add_argument("--samples", type=int, default=16)
     ca.add_argument("--model", type=Path, help="trained model directory (diffusion, regress, regress+noise)")
     ca.add_argument("--label", help="name of the results (default: the method, +step-removal with --remove-steps)")
@@ -338,7 +339,8 @@ def main(argv: list[str] | None = None) -> None:
             return
         if not a.method:
             raise SystemExit("eval-case: give a method, or --compare A B")
-        case_study.run(read_steps(a.steps_file), a.method, a.label, tuple(a.parts), a.samples, a.results,
+        case_study.run(read_steps(a.steps_file), a.method, a.label, tuple(a.parts) if a.parts else None,
+                       a.samples, a.results,
                        model_dir=a.model, target_noise=a.target_noise, remove_steps=a.remove_steps, progress=say)
         return
     if a.cmd == "report":
