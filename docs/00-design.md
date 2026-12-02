@@ -124,6 +124,79 @@ earthquakes are kept out of the main Türkiye scores. From 30 days before
 the first mainshock to 365 days after it, no station is scored in the main
 tables. That window is the Kahramanmaraş case study instead (§6.3).
 
+**The case-study cube (2026-12-02, before the freeze).** The case study
+uses its own cube, `imonet build --region turkiye-kahramanmaras`, from the
+same fetched stations. The main cube is unchanged (rebuilt with the new
+code, every array is identical). Three rules differ, each fixed from
+dates, coordinates and the step catalogue alone, before any displacement
+in the window was looked at:
+
+- **Every fit ends on 2023-01-06**, the day before the window, and there
+  is no fallback fit. The window (2023-01-07 to 2024-02-05) is
+  `split_day` 1 and nothing is marked in `exclude`.
+  - *Why.* Many sites were re-occupied in 2020. With no day before 2013,
+    such a station takes the fallback fit of the main cube, on the first
+    730 days or 365 epochs of its record, whichever reaches further. Where
+    the record has gaps, the 365th epoch falls after 2023-02-06. EKZ1
+    (4 km from the rupture) and ADY1 (26 km) then had 18 and 28 epochs
+    after the earthquakes inside the fit, fewer than the 30 a step needs to
+    be estimated, and failed the quality check with horizontal scales of
+    432 and 75 mm. Other fallback stations (HAT2, KAHR) passed it, but
+    with the earthquake step fitted inside their trajectory.
+  - With the fit ending before the window, no 2023 step is estimated at
+    any station: the whole offset stays in the residual.
+- **Short records are fitted on their days before the window alone.**
+  - 365 fit epochs or more: the usual model.
+  - 300–364: the usual model, flagged ("short"; 4 stations: ADY1, EKZ1,
+    QIBP, VIR4).
+  - 150–299: a constant and a rate only, flagged ("rate only"; 17
+    stations, HAT2 and KAHR among them). Less than a year of data cannot
+    tell a seasonal cycle from a rate. A few mm of seasonal signal stay in
+    these residuals and the extrapolated rate is weakly constrained, which
+    matters for the postseismic year, not for the coseismic offset.
+  - Fewer than 150: dropped (APK1, BOG1, GARN, beside the three stations
+    the main cube cannot fit either).
+  - The limits were chosen knowing the epoch counts: 300 keeps EKZ1 (317)
+    and ADY1 (310); 150 keeps HAT2 (175), the lowest count of a station
+    within 100 km.
+  - Both flagged kinds set `fallback_fit` in the cube, so the score tables
+    flag them; the summary JSON names them (`short_fit`, `rate_only_fit`).
+- **Of stations closer than 1 km, the one with the most days in the window
+  is kept**, then the one with the longest record. By length of record
+  alone, seven re-occupied stations with data in the window (EKZ1, VIR4,
+  HAK1, AKD1, MLZ1, MRD1, SIH1) lost to a station that stopped in
+  2014–2015.
+
+The quality limits, the outlier screening and the handling of equipment
+steps are those of the main cube. The catalogue lists no equipment change
+at any station of the region from December 2022 to April 2023.
+
+*What the cube holds.* 205 stations (175 in Türkiye), 21 of them flagged.
+In the 30 days before 2023-02-06 the median day has 109 stations and in
+the 30 days after 113; over the whole window it has 31. 114 stations have at least 10
+days in the 30 before and 10 in the 30 after, enough to estimate an offset.
+By distance to the mapped surface rupture of either earthquake:
+
+| Distance (km) | Offset can be estimated | Flagged | ≥ 180 days after |
+| --- | --- | --- | --- |
+| 0–25 | 3 | 3 | 3 |
+| 25–50 | 4 | 1 | 3 |
+| 50–100 | 3 | 0 | 1 |
+| 100–200 | 9 | 3 | 4 |
+| 200–400 | 29 | 4 | 2 |
+| > 400 | 66 | 9 | 17 |
+
+- The three closest stations (EKZ1 4 km, HAT2 15 km, KAHR 19 km) are all
+  flagged.
+- Within 100 km the nearest other station with an estimable offset is
+  56–101 km away: the sparse regime of §6.4.
+- The year after the earthquakes is recorded for at least 180 days at 30
+  stations only, 11 of them within 200 km.
+
+These counts by distance come from a one-off script on the rupture file in
+`~/Downloads/rupture_geo` (the `simple_fault` layer), which is not in
+`data/` yet. The case-study code (§6.3) has to reproduce them.
+
 ## 4. Training
 
 ### 4.1 Samples
@@ -504,7 +577,8 @@ all the others. The scores of §6.1 are computed on 2020 onward without the
 Kahramanmaraş window, at Türkiye's own density.
 
 **Kahramanmaraş case study.** In the excluded window, each station near the
-rupture is generated from the others. Scores:
+rupture is generated from the others, on the case-study cube of §3.2
+(`turkiye-kahramanmaras`). Scores:
 
 - coseismic offsets of the virtual station against the real ones;
 - postseismic signal over the year after the mainshocks;
@@ -660,6 +734,12 @@ Dependencies: numpy, pandas, scipy, torch, cutde.
   part.
 - Which configuration (v3 alone or with step removal) is frozen for
   Kahramanmaraş (§6.3, §6.4); the offset's uncertainty under step removal.
+- The case study's protocol, to be fixed before the freeze (§6.3): which
+  stations are scored, how the real offset is estimated, the distance
+  bins, how the postseismic year is scored, and which days count as step
+  days under step removal (2023-02-06 alone, or the 2023-02-20 aftershock
+  as well).
+- Which analyses are run on the California test period.
 - Excess variability of the first diffusion model (`diffusion-v1`, validation
   2026-10-16): calibrated in the bulk, but 21–26% too wide over the whole
   series at the median station. Resolved as follows:
