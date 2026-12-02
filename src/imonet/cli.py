@@ -73,6 +73,9 @@ def _build(a) -> None:
     out = a.out or Path("data/cube") / f"{a.region}.npz"
     cube.save(out)
     summary["manifest"] = str(manifest)
+    import sys
+    summary["provenance"] = build.provenance(
+        sys.argv, [manifest, Path(a.steps_file)], [ngl.TENV3 / f"{sta}.tenv3" for sta in man.sta], out)
     build.write_summary(summary, out.with_suffix(".json"))
     say(f"{out}: {summary['stations_kept']} stations, {summary['days']} days "
         f"({summary['first_day']} to {summary['last_day']}), coverage {summary['coverage']}")

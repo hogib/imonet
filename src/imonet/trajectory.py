@@ -17,11 +17,14 @@ import pandas as pd
 COMPONENTS = ("e", "n", "u")
 
 
-def design_matrix(t: np.ndarray, steps: list[float], t0: float) -> np.ndarray:
+def design_matrix(t: np.ndarray, steps: list[float], t0: float, seasonal: bool = True) -> np.ndarray:
     """`t`, `steps` and the velocity reference epoch `t0` in decimal years.
-    Centring on `t0` keeps the velocity column well conditioned."""
+    Centring on `t0` keeps the velocity column well conditioned. Without
+    `seasonal` the annual and semi-annual columns are left out."""
     w = 2 * np.pi * t
-    cols = [np.ones_like(t), t - t0, np.sin(w), np.cos(w), np.sin(2 * w), np.cos(2 * w)]
+    cols = [np.ones_like(t), t - t0]
+    if seasonal:
+        cols += [np.sin(w), np.cos(w), np.sin(2 * w), np.cos(2 * w)]
     cols += [(t >= s).astype(float) for s in steps]
     return np.column_stack(cols)
 
@@ -40,6 +43,7 @@ def residuals(
     min_epochs_each_side: int = 1,
     min_fit_epochs: int = 365,
     kept_steps_out: list | None = None,
+    seasonal: bool = True,
 ) -> pd.DataFrame:
     """Residuals (mm) of every epoch against a model fitted on the rows
     `fit_mask` selects.
@@ -54,6 +58,9 @@ def residuals(
 
     If `kept_steps_out` is a list, one (decimal-year epoch, [E, N, U] mm)
     tuple is appended per earthquake step that was estimated and kept.
+
+    With `seasonal` false the model is a constant, a rate and steps: a fit
+    window of less than a year cannot tell a seasonal cycle from a rate.
     """
     fit_mask = np.asarray(fit_mask, dtype=bool)
     t_all = series["decyear"].to_numpy()
@@ -66,11 +73,12 @@ def residuals(
         s for s in {to_decimal_year(d) for d in step_dates}
         if (t_fit < s).sum() >= min_epochs_each_side and (t_fit >= s).sum() >= min_epochs_each_side
     )
-    kept_cols = [6 + k for k, s in enumerate(steps) if s in keep]
+    base = 6 if seasonal else 2                        # columns before the steps
+    kept_cols = [base + k for k, s in enumerate(steps) if s in keep]
 
     t0 = t_fit.mean()
-    g_fit = design_matrix(t_fit, steps, t0)
-    g_all = design_matrix(t_all, steps, t0)
+    g_fit = design_matrix(t_fit, steps, t0, seasonal)
+    g_all = design_matrix(t_all, steps, t0, seasonal)
 
     out = pd.DataFrame(index=series.index)
     kept_amp = np.zeros((len(kept_cols), 3))
@@ -81,7 +89,7 @@ def residuals(
         kept_amp[:, ci] = m[kept_cols] * 1000.0
     if kept_steps_out is not None:
         for col, amp in zip(kept_cols, kept_amp):
-            kept_steps_out.append((steps[col - 6], amp))
+            kept_steps_out.append((steps[col - base], amp))
 
     last_fit = series.index[fit_mask].max()
     w = pd.Timedelta(days=equipment_window_days)

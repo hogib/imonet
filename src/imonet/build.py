@@ -31,13 +31,24 @@ Region choices (`REGION_CONFIG`):
   are the main scored years (split_day 1), 2016 on the sparse case (2).
   `turkiye-fit2019` fits to 2019 as California, for a separate experiment
   scored inside the fit years.
+- `turkiye-kahramanmaras`: the cube of the case study. Every fit ends on
+  2023-01-06, the day before the window, and the fallback of step 1 is off,
+  because it would fit a station that began in 2020–2022 across the
+  earthquakes. Such a station is fitted on its days before the window
+  alone: the full model with 300 epochs or more, a constant and a rate with
+  150 to 299, none below. Both kinds are flagged (`fallback_fit`) and named
+  in the summary (`short_fit`, `rate_only_fit`).
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
+import platform
+import subprocess
 import time
 from dataclasses import dataclass, field
+from importlib.metadata import version
 from pathlib import Path
 from typing import Callable
 
@@ -60,6 +71,8 @@ TWIN_DISTANCE_KM = 1.0
 SCREEN_WINDOW_DAYS = 61
 SCREEN_K = 5.0
 COMPONENTS = ("e", "n", "u")
+# How a station's trajectory was fitted (process_station)
+FIT_STANDARD, FIT_FALLBACK, FIT_SHORT, FIT_RATE_ONLY = "standard", "fallback", "short", "rate_only"
 SIGMA_COLS = ("sig_e", "sig_n", "sig_u")
 
 
@@ -82,6 +95,13 @@ class RegionConfig:
     fallback_held_out: bool = False
     train_exclusions: tuple[Zone, ...] = ()       # left out of the trajectory fit and of training
     score_exclusions: tuple[tuple[str, str], ...] = ()   # day windows marked in `exclude` for every station
+    # A station with less than a year of fit days: fitted on the start of its
+    # record, possibly past `fit_end` (fallback), or else on its fit days
+    # alone, with the full model from `min_seasonal_epochs` epochs and a
+    # constant and a rate from `min_rate_epochs` (process_station).
+    fallback: bool = True
+    min_seasonal_epochs: int = MIN_TRAIN_EPOCHS
+    min_rate_epochs: int = MIN_TRAIN_EPOCHS
 
 
 REGION_CONFIG = {
@@ -98,6 +118,14 @@ REGION_CONFIG = {
     # inside the fit years (a separate experiment).
     "turkiye-fit2019": RegionConfig(
         score_exclusions=(("2023-01-07", "2024-02-05"),)),
+    # The same stations for the Kahramanmaraş case study: every fit ends the
+    # day before the window, so that none sees the earthquakes and their whole
+    # offset stays in the residual. The window is split_day 1. Stations that
+    # began in 2020–2022 have less than a year before it: the full model down
+    # to 300 epochs, a constant and a rate down to 150, both flagged.
+    "turkiye-kahramanmaras": RegionConfig(
+        fit_end="2023-01-06", val_end="2024-02-05",
+        fallback=False, min_seasonal_epochs=300, min_rate_epochs=150),
 }
 
 
@@ -110,11 +138,12 @@ REGION_CONFIG = {
 class StationResult:
     r: pd.DataFrame              # mm, indexed by date, columns e n u
     sigma: pd.DataFrame          # mm
-    fallback_fit: bool
+    fallback_fit: bool           # any fit but the standard one: flagged in the score tables
     n_screened: int
     qc_scale_mm: float           # horizontal robust scale of the QC fit on fit epochs
     qc_scale_u_mm: float
     quake_steps: list = field(default_factory=list)   # (date, [E, N, U] mm) kept in r
+    fit: str = FIT_STANDARD      # FIT_STANDARD, FIT_FALLBACK, FIT_SHORT or FIT_RATE_ONLY
 
 
 def screen_outliers(r: pd.DataFrame) -> pd.Series:
@@ -137,11 +166,20 @@ def _robust_scale(x: np.ndarray) -> float:
 
 def process_station(series: pd.DataFrame, steps: pd.DataFrame,
                     exclusions: list[tuple[pd.Timestamp, pd.Timestamp]] = (),
-                    fit_end: pd.Timestamp = TRAIN_END) -> StationResult | None:
+                    fit_end: pd.Timestamp = TRAIN_END, fallback: bool = True,
+                    min_seasonal_epochs: int = MIN_TRAIN_EPOCHS,
+                    min_rate_epochs: int = MIN_TRAIN_EPOCHS) -> StationResult | None:
     """Residuals of one station on its own dates from START on; None when it
     has too little data for a fit at all. `steps` holds its rows of NGL's
     steps file, `exclusions` date windows left out of the fit, which covers
-    the days up to `fit_end`."""
+    the days up to `fit_end`.
+
+    A station with fewer than MIN_TRAIN_EPOCHS fit epochs is fitted on the
+    start of its record (`fallback`), which may reach past `fit_end`.
+    Without `fallback` no fit reaches past `fit_end`: the full model is
+    fitted down to `min_seasonal_epochs` fit epochs ("short"), a constant
+    and a rate down to `min_rate_epochs` ("rate_only"), and a station with
+    fewer is dropped."""
     series = series.loc[START:]
     if len(series) < MIN_TRAIN_EPOCHS:
         return None
@@ -150,10 +188,19 @@ def process_station(series: pd.DataFrame, steps: pd.DataFrame,
     for a, b in exclusions:
         fit_mask &= ~((idx >= a) & (idx <= b))
 
-    fallback = fit_mask.sum() < MIN_TRAIN_EPOCHS
-    if fallback:
-        cutoff = max(idx[0] + pd.Timedelta(days=FALLBACK_FIT_DAYS - 1), idx[MIN_TRAIN_EPOCHS - 1])
-        fit_mask = idx <= cutoff
+    n_fit = int(fit_mask.sum())
+    fit, seasonal, need = FIT_STANDARD, True, MIN_TRAIN_EPOCHS
+    if n_fit < MIN_TRAIN_EPOCHS:
+        if fallback:
+            fit = FIT_FALLBACK
+            cutoff = max(idx[0] + pd.Timedelta(days=FALLBACK_FIT_DAYS - 1), idx[MIN_TRAIN_EPOCHS - 1])
+            fit_mask = idx <= cutoff
+        elif n_fit >= min_seasonal_epochs:
+            fit, need = FIT_SHORT, min_seasonal_epochs
+        elif n_fit >= min_rate_epochs:
+            fit, seasonal, need = FIT_RATE_ONLY, False, min_rate_epochs
+        else:
+            return None
 
     quake = sorted(set(steps.loc[steps.kind == "quake", "date"]))
     equipment = sorted(set(steps.loc[steps.kind == "equipment", "date"]) - set(quake))
@@ -161,9 +208,10 @@ def process_station(series: pd.DataFrame, steps: pd.DataFrame,
     try:
         r = trajectory.residuals(series, fit_mask, step_dates=quake + equipment, keep_step_dates=quake,
                                  equipment_dates=equipment, min_epochs_each_side=MIN_STEP_SIDE_EPOCHS,
-                                 min_fit_epochs=MIN_TRAIN_EPOCHS, kept_steps_out=kept)
+                                 min_fit_epochs=need, kept_steps_out=kept, seasonal=seasonal)
         qc = trajectory.residuals(series, fit_mask, step_dates=quake + equipment,
-                                  min_epochs_each_side=MIN_STEP_SIDE_EPOCHS, min_fit_epochs=MIN_TRAIN_EPOCHS)
+                                  min_epochs_each_side=MIN_STEP_SIDE_EPOCHS, min_fit_epochs=need,
+                                  seasonal=seasonal)
     except ValueError:
         return None
     qc_fit = qc[fit_mask]
@@ -175,7 +223,8 @@ def process_station(series: pd.DataFrame, steps: pd.DataFrame,
     keep = ~bad.to_numpy()
     to_date = {trajectory.to_decimal_year(d): d for d in quake}
     quake_steps = [(to_date[t], amp) for t, amp in kept if t in to_date]
-    return StationResult(r[keep], sigma[keep], bool(fallback), int(bad.sum()), qc_scale, qc_scale_u, quake_steps)
+    return StationResult(r[keep], sigma[keep], fit != FIT_STANDARD, int(bad.sum()), qc_scale, qc_scale_u,
+                         quake_steps, fit)
 
 
 # --------------------------------------------------------------------------- #
@@ -259,7 +308,8 @@ def build_cube(stations: pd.DataFrame, load_series: Callable[[str], pd.DataFrame
         windows = [(pd.Timestamp(z.start), pd.Timestamp(z.end))
                    for z, hit in zip(config.train_exclusions, zone_hits) if hit[i]]
         res = process_station(load_series(row.sta), steps_by_sta.get(row.sta, empty), windows,
-                              pd.Timestamp(config.fit_end))
+                              pd.Timestamp(config.fit_end), config.fallback,
+                              config.min_seasonal_epochs, config.min_rate_epochs)
         if res is None:
             dropped["no_baseline"].append(row.sta)
         elif res.qc_scale_mm > QC_MAX_HORIZONTAL_SCALE_MM or res.qc_scale_u_mm > QC_MAX_VERTICAL_SCALE_MM:
@@ -271,6 +321,8 @@ def build_cube(stations: pd.DataFrame, load_series: Callable[[str], pd.DataFrame
         if progress and ((i + 1) % 25 == 0 or i + 1 == len(stations)):
             progress(progress_line(i + 1, len(stations), t0, "stations"))
 
+    if not results:
+        raise ValueError(f"no station of {len(stations)} could be fitted and passed the quality check")
     cand = stations[stations.sta.isin(results)].reset_index(drop=True)
     d_c = pairwise_km(cand.lat.to_numpy(float), cand.lon.to_numpy(float))
     n_days = np.array([len(results[s].r) for s in cand.sta])
@@ -327,6 +379,8 @@ def build_cube(stations: pd.DataFrame, load_series: Callable[[str], pd.DataFrame
         "days": T, "first_day": str(days[0].date()), "last_day": str(days[-1].date()),
         "station_days": int(avail.sum()), "coverage": round(float(avail.mean()), 4),
         "heldout_stations": int(split_sta.sum()), "fallback_fit_stations": int(fallback.sum()),
+        "short_fit": [str(s) for s in kept.sta if results[s].fit == FIT_SHORT],
+        "rate_only_fit": [str(s) for s in kept.sta if results[s].fit == FIT_RATE_ONLY],
         "screened_days": int(sum(x.n_screened for x in results.values())), "kept_quake_offsets": len(qs),
         "excluded_station_days": int((exclude & avail).sum()),
         "countries": {c: int(n) for c, n in zip(*np.unique(cube.country, return_counts=True))},
@@ -336,7 +390,9 @@ def build_cube(stations: pd.DataFrame, load_series: Callable[[str], pd.DataFrame
                    "qc_max_vertical_scale_mm": QC_MAX_VERTICAL_SCALE_MM, "twin_distance_km": TWIN_DISTANCE_KM,
                    "screen_window_days": SCREEN_WINDOW_DAYS, "screen_k": SCREEN_K,
                    "region": {"heldout_fraction": config.heldout_fraction, "heldout_seed": config.heldout_seed,
-                              "fallback_held_out": config.fallback_held_out,
+                              "fallback_held_out": config.fallback_held_out, "fallback": config.fallback,
+                              "min_seasonal_epochs": config.min_seasonal_epochs,
+                              "min_rate_epochs": config.min_rate_epochs,
                               "train_exclusions": [vars(z) for z in config.train_exclusions],
                               "score_exclusions": [list(w) for w in config.score_exclusions]}},
     }
@@ -344,4 +400,41 @@ def build_cube(stations: pd.DataFrame, load_series: Callable[[str], pd.DataFrame
 
 
 def write_summary(summary: dict, path: Path) -> None:
-    path.write_text(json.dumps(summary, indent=2) + "\n")
+    """Written last and by renaming: its presence marks a finished build."""
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(summary, indent=2) + "\n")
+    tmp.replace(path)
+
+
+def _sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def _git(*args: str) -> str | None:
+    here = Path(__file__).resolve().parent
+    try:
+        return subprocess.run(["git", "-C", str(here), *args], capture_output=True, text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
+def provenance(argv: list[str], files: list[Path], series: list[Path], cube: Path) -> dict:
+    """The record of a build: command, commit, package versions and the
+    hashes of what it read and wrote. `series` (one file per station) is
+    recorded as a count and one hash over the files' names and hashes."""
+    h = hashlib.sha256()
+    for p in sorted(series, key=lambda p: p.name):
+        h.update(f"{p.name} {_sha256(p)}\n".encode())
+    status = _git("status", "--porcelain")
+    return {
+        "argv": list(argv),
+        "commit": _git("rev-parse", "HEAD"),
+        "dirty": bool(status) if status is not None else None,
+        "versions": {"python": platform.python_version(), **{m: version(m) for m in ("numpy", "pandas")}},
+        "inputs": {**{str(p): _sha256(p) for p in files}, "series_files": len(series), "series_sha256": h.hexdigest()},
+        "written": {str(cube): _sha256(cube)},
+    }

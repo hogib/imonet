@@ -74,7 +74,8 @@ REGIONS = {
 }
 # Regions sharing another's stations (and manifest), built with other settings.
 REGIONS["turkiye-fit2019"] = REGIONS["turkiye"]
-STATIONS_OF = {"turkiye-fit2019": "turkiye"}
+REGIONS["turkiye-kahramanmaras"] = REGIONS["turkiye"]
+STATIONS_OF = {"turkiye-fit2019": "turkiye", "turkiye-kahramanmaras": "turkiye"}
 
 
 def is_station_id(s: str) -> bool:

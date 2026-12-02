@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from imonet import build, ngl
+from imonet import build, ngl, trajectory
 from imonet.cube import Cube, pairwise_km
 
 HOLDINGS = """\
@@ -194,6 +194,78 @@ def test_subsidence_fails_vertical_qc():
     assert res.qc_scale_mm < build.QC_MAX_HORIZONTAL_SCALE_MM < res.qc_scale_u_mm
 
 
+CASE = dict(fit_end=pd.Timestamp("2023-01-06"), fallback=False, min_seasonal_epochs=300, min_rate_epochs=150)
+QUAKE = _steps([("X", "2023-02-06", "quake")])
+
+
+def _late(start, offset_m=1.2):
+    """A station that began shortly before a large earthquake offset (east)."""
+    s = _series(start=start, end="2024-05-14", noise_mm=0.5)
+    s.loc["2023-02-06":, "e"] += offset_m
+    return s
+
+
+def _jump(r, c="e"):
+    return r.loc["2023-02-06":"2023-02-25", c].median() - r.loc["2023-01-15":"2023-02-05", c].median()
+
+
+def test_fallback_fit_across_an_earthquake_fails_qc():
+    # A record with a gap has 340 epochs before the earthquake, so the fallback
+    # window (365 epochs) ends 25 epochs after it: too few to estimate the
+    # step, which then bends the fit.
+    s = _late("2020-10-01")
+    s = s[(s.index < "2021-03-01") | (s.index > "2022-07-31")]
+    assert (s.index < "2023-02-06").sum() == 340
+    res = build.process_station(s, QUAKE, fit_end=pd.Timestamp("2012-12-31"))
+    assert res.fit == build.FIT_FALLBACK and res.quake_steps == []
+    assert res.qc_scale_mm > build.QC_MAX_HORIZONTAL_SCALE_MM
+    case = build.process_station(s, QUAKE, **CASE)                               # 310 epochs before the window
+    assert case.fit == build.FIT_SHORT and case.qc_scale_mm < 3.0
+    assert _jump(case.r) == pytest.approx(1200, abs=3)
+
+
+def test_short_fit_ends_before_the_window_and_keeps_the_offset():
+    res = build.process_station(_late("2022-03-01"), QUAKE, **CASE)              # 311 epochs before the window
+    assert res.fit == build.FIT_SHORT and res.fallback_fit
+    assert res.qc_scale_mm < 3.0 and res.quake_steps == []
+    assert _jump(res.r) == pytest.approx(1200, abs=3)
+    other = build.process_station(_late("2022-03-01", offset_m=0.3), QUAKE, **CASE)
+    before = res.r.index <= CASE["fit_end"]
+    np.testing.assert_allclose(res.r[before].to_numpy(), other.r[before].to_numpy(), atol=1e-6)
+
+
+def test_rate_only_fit_below_300_epochs():
+    res = build.process_station(_late("2022-07-20"), QUAKE, **CASE)              # 170 epochs before the window
+    assert res.fit == build.FIT_RATE_ONLY and res.fallback_fit
+    assert res.qc_scale_mm < build.QC_MAX_HORIZONTAL_SCALE_MM
+    assert _jump(res.r) == pytest.approx(1200, abs=3)
+    assert abs(res.r.loc[:"2023-01-06", "e"].median()) < 1.0                      # the rate is fitted
+
+
+def test_too_short_before_the_window_is_dropped():
+    assert build.process_station(_late("2022-09-15"), QUAKE, **CASE) is None     # 113 epochs before the window
+
+
+def test_long_record_is_fitted_as_usual_up_to_the_window():
+    s = _series(end="2024-05-14")
+    s.loc["2023-02-06":, "e"] += 1.2
+    res = build.process_station(s, QUAKE, **CASE)
+    assert res.fit == build.FIT_STANDARD and not res.fallback_fit and res.quake_steps == []
+    assert _jump(res.r) == pytest.approx(1200, abs=3)
+
+
+def test_rate_only_model_estimates_and_keeps_an_earthquake_step():
+    s = _series(start="2020-01-01", end="2021-12-31", noise_mm=0.3)
+    s["n"] -= 0.003 * np.sin(2 * np.pi * s["decyear"])                           # no seasonal signal
+    s.loc["2021-01-10":, "n"] += 0.040
+    kept: list = []
+    r = trajectory.residuals(s, np.ones(len(s), bool), step_dates=[pd.Timestamp("2021-01-10")],
+                             keep_step_dates=[pd.Timestamp("2021-01-10")], kept_steps_out=kept, seasonal=False)
+    assert trajectory.design_matrix(s["decyear"].to_numpy(), [2021.0], 2021.0, seasonal=False).shape[1] == 3
+    assert len(kept) == 1 and kept[0][1][1] == pytest.approx(40, abs=0.5)
+    assert r.loc["2021-02", "n"].median() - r.loc["2020-12", "n"].median() == pytest.approx(40, abs=0.5)
+
+
 # --------------------------------------------------------------------------- network
 
 
@@ -254,3 +326,40 @@ def test_build_turkiye_holds_nothing_out_and_marks_kahramanmaras():
                                   build.REGION_CONFIG["turkiye-fit2019"])
     assert not np.array_equal(fit2019.r, cube.r)                                   # another fit window
     assert (fit2019.split_day[cube.days <= np.datetime64("2019-12-31")] == 0).all()
+
+
+def test_build_kahramanmaras_variant(tmp_path):
+    st = _network(n=7, lat0=37.0, lon0=36.0)
+    starts = {"S001": "2022-03-01", "S002": "2022-07-20", "S003": "2022-09-15"}    # short, rate only, too short
+
+    def load(sta):
+        if sta in starts:
+            return _late(starts[sta])
+        return _series(end="2024-05-14", seed=int(sta[1:]))
+
+    cube, summary = build.build_cube(st, load, _no_steps(), build.REGION_CONFIG["turkiye-kahramanmaras"])
+    assert summary["short_fit"] == ["S001"] and summary["rate_only_fit"] == ["S002"]
+    assert summary["stations_dropped"]["no_baseline"] == ["S003"] and summary["stations_dropped"]["qc"] == []
+    flagged = set(cube.sta[cube.fallback_fit])
+    assert flagged == {"S001", "S002"} and summary["fallback_fit_stations"] == 2
+    split = pd.Series(cube.split_day, index=pd.DatetimeIndex(cube.days))
+    assert set(split[:"2023-01-06"]) == {0} and set(split["2023-01-07":"2024-02-05"]) == {1}
+    assert set(split["2024-02-06":]) == {2} and not cube.exclude.any()
+    assert len(cube.qstep_sta) == 0                                                # no step is fitted in the window
+    region = summary["config"]["region"]
+    assert (region["fallback"], region["min_seasonal_epochs"], region["min_rate_epochs"]) == (False, 300, 150)
+    assert build.REGION_CONFIG["turkiye"].fallback and build.REGION_CONFIG["turkiye"].min_rate_epochs == 365
+
+    cube.save(tmp_path / "c.npz")
+    (tmp_path / "in.txt").write_text("x")
+    rec = build.provenance(["imonet", "build"], [tmp_path / "in.txt"], [tmp_path / "in.txt"], tmp_path / "c.npz")
+    assert rec["argv"] == ["imonet", "build"] and rec["inputs"]["series_files"] == 1
+    assert len(rec["written"][str(tmp_path / "c.npz")]) == 64 and set(rec["versions"]) == {"python", "numpy", "pandas"}
+    build.write_summary({**summary, "provenance": rec}, tmp_path / "c.json")
+    assert (tmp_path / "c.json").exists() and not (tmp_path / "c.json.tmp").exists()
+
+
+def test_build_with_no_usable_station_raises():
+    st = _network(n=2, lat0=37.0, lon0=36.0)
+    with pytest.raises(ValueError):
+        build.build_cube(st, lambda sta: _late("2022-09-15"), _no_steps(), build.REGION_CONFIG["turkiye-kahramanmaras"])
