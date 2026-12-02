@@ -257,7 +257,10 @@ def main(argv: list[str] | None = None) -> None:
     ca.add_argument("--label", help="name of the results (default: the method, +step-removal with --remove-steps)")
     ca.add_argument("--target-noise", choices=["unknown", "given"], default="unknown")
     ca.add_argument("--remove-steps", action="store_true",
-                    help="wrap the method in step removal, with 2023-02-06 as the step day")
+                    help="wrap the method in step removal, with the mainshock day as the step day")
+    ca.add_argument("--rehearsal", action="store_true",
+                    help="run the same code on the 2019 Ridgecrest earthquakes instead (held-out stations within "
+                         "300 km, on --cube); results in runs/P4-rehearsal, which may be overwritten")
     ca.add_argument("--compare", nargs=2, metavar=("A", "B"),
                     help="instead of a run: paired comparison of the offset errors of two finished runs")
 
@@ -330,8 +333,9 @@ def main(argv: list[str] | None = None) -> None:
     if a.cmd == "eval-case":
         from imonet import case_study
         say = lambda line: print(line, flush=True)
+        case = case_study.RIDGECREST if a.rehearsal else case_study.KAHRAMANMARAS
         if a.compare:
-            r = case_study.compare(*a.compare, a.results)
+            r = case_study.compare(a.compare[0], a.compare[1], a.results, case=case)
             say(f"{r['a']} against {r['b']}, horizontal offset error over {r['stations']} stations: "
                 f"{r['a_value']:.1f} against {r['b_value']:.1f} mm, difference {r['difference']:+.1f} "
                 f"[{r['ci_low']:+.1f}, {r['ci_high']:+.1f}]; {r['a']} better at {r['a_better_stations']} of "
@@ -341,7 +345,8 @@ def main(argv: list[str] | None = None) -> None:
             raise SystemExit("eval-case: give a method, or --compare A B")
         case_study.run(read_steps(a.steps_file), a.method, a.label, tuple(a.parts) if a.parts else None,
                        a.samples, a.results,
-                       model_dir=a.model, target_noise=a.target_noise, remove_steps=a.remove_steps, progress=say)
+                       model_dir=a.model, target_noise=a.target_noise, remove_steps=a.remove_steps, progress=say,
+                       case=case, cube_path=a.cube if a.rehearsal else None)
         return
     if a.cmd == "report":
         with pd.option_context("display.width", 200, "display.max_columns", 30, "display.precision", 3):

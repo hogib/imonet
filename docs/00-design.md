@@ -691,6 +691,15 @@ data alone. Code: `imonet eval-case` (`case_study.py`), the four parts and
 the comparison, tested on a synthetic cube with a planted step and with
 stand-in methods; not yet run with the diffusion model.
 
+**Rehearsal.** `imonet eval-case --rehearsal` runs the same code on the
+2019 Ridgecrest earthquakes of the California cube, for the held-out
+stations within 300 km (the day, place and stations of §6.2's check), so
+that the whole path runs once with the trained model before the freeze, on
+days not held back for a single run. Its results go to
+`runs/P4-rehearsal/` and may be overwritten. They decide nothing about the
+method: the rehearsal only shows that the code runs and that Part 1's real
+offsets agree with those of §6.2's check.
+
 **Setup**
 
 - **Data.** The case-study cube of §3.2.

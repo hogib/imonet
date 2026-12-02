@@ -244,3 +244,53 @@ def test_rupture_file_is_checked_and_distances_are_to_the_nearest_trace(tmp_path
     assert d["km_7.8"][0] == pytest.approx(44.1, abs=0.5)         # 0.5° of longitude at 37.5° N
     assert d["km_7.5"][1] == pytest.approx(0.0, abs=0.3) and d["km"][1] == d["km_7.5"][1]
     assert d["km"][0] == d["km_7.8"][0]
+
+
+def test_rehearsal_case_takes_held_out_stations_near_the_source_and_may_be_rerun(tmp_path):
+    from imonet.cube import HELD_OUT
+    cube = case_cube()
+    cube.split_sta[::4] = HELD_OUT
+    cube.fallback_fit[:] = False
+    west = (float(cube.lon.min()), float(cube.lat.mean()), 7.1)
+    case = P4.Case("rehearsal", "P4-rehearsal", P4.MAINSHOCK, P4.WINDOW, held_out_only=True, max_km=30.0,
+                   epicentre=west, once=False)
+    traces = P4.traces_of(case)
+    assert list(traces) == [7.1] and traces[7.1].shape == (1, 2)
+    allowed = P4.allowed_targets(cube, case, traces)
+    near = rupture.distances(cube.lat, cube.lon, traces)["km"] <= 30.0
+    assert allowed.sum() > 0 and (allowed == ((cube.split_sta == HELD_OUT) & near)).all()
+    with pytest.raises(ValueError, match="distances are needed"):
+        P4.allowed_targets(cube, case)
+    assert P4.allowed_targets(cube).all()                          # the case study: every station
+
+    setup = Setup(cube, STEPS)
+    df = P4.run_offsets(setup, IDW(15.0), "idw", traces, tmp_path, case=case)
+    assert set(df.station) == set(cube.sta[allowed]) and "rupture_km_7.1" in df
+    assert (tmp_path / "P4-rehearsal" / "idw" / "offsets" / "summary.json").exists()
+    assert not (tmp_path / "P4").exists()
+    P4.run_offsets(setup, IDW(15.0), "idw", traces, tmp_path, case=case)          # a rehearsal may be run again
+    # near the source the step is large and not in the step list: the scoring QC drops every station
+    noise = P4.run_noise(setup, IDWNoise(15.0, n_samples=4), "idw", tmp_path, case=case, traces=traces)
+    per = pd.read_csv(tmp_path / "P4-rehearsal" / "idw" / "noise" / "stations.csv")
+    assert len(per) == 0 and list(per.columns) == ["station", "fast_days", "country"] and noise["stations"] == 0
+    # with the earthquake listed, as NGL lists the real ones, they are scored away from it
+    listed = pd.DataFrame([(str(s), pd.Timestamp("2023-02-06"), "quake", "", 500.0, 10.0, 7.8) for s in cube.sta],
+                          columns=STEPS.columns)
+    noise = P4.run_noise(Setup(cube, listed), IDWNoise(15.0, n_samples=4), "idw", tmp_path, case=case, traces=traces)
+    per = pd.read_csv(tmp_path / "P4-rehearsal" / "idw" / "noise" / "stations.csv")
+    assert 0 < len(per) and set(per.station) <= set(cube.sta[allowed]) and noise["case"] == "rehearsal"
+    assert noise["stations"] == int((per.fast_days >= P4.MIN_NOISE_DAYS).sum()) > 0
+    assert P4.RIDGECREST.once is False and P4.KAHRAMANMARAS.once is True
+    assert (P4.RIDGECREST.held_out_only, P4.RIDGECREST.max_km, P4.RIDGECREST.folder) == (True, 300.0, "P4-rehearsal")
+
+
+def test_offsets_with_complete_data_are_those_of_the_ridgecrest_check():
+    from imonet import experiment_b as B
+    assert P4.RIDGECREST.mainshock == B.RIDGECREST_DAY
+    assert P4.RIDGECREST.epicentre[:2] == B.RIDGECREST_LONLAT
+    rng = np.random.default_rng(0)
+    x = rng.normal(0, 1, (4, 256, 3))
+    x[:, 128:] += 12.0
+    ok = np.ones(256, bool)
+    before, after = P4.offset_days(ok, 128)
+    np.testing.assert_allclose(P4.offset(x, before, after), B.offset(x, np.broadcast_to(ok, (4, 256)), 128))
