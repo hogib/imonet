@@ -32,3 +32,5 @@ wheels/
 /notes/*.aux
 /notes/*.toc
 /notes/*.out
+paper/
+
