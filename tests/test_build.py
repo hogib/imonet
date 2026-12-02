@@ -280,6 +280,9 @@ def test_twins_keep_the_longest_record():
     sta = np.array(["AAA1", "AAA2", "BBBB", "CCCC"])
     assert build.twin_drops(d, sta, np.array([100, 500, 300, 300])) == {0: 1}
     assert build.twin_drops(d, sta, np.array([500, 500, 300, 300])) == {1: 0}   # tie: by id
+    # days in a window of interest come first, then the length of the record
+    assert build.twin_drops(d, sta, np.array([100, 500, 300, 300]), np.array([40, 0, 0, 0])) == {1: 0}
+    assert build.twin_drops(d, sta, np.array([100, 500, 300, 300]), np.array([40, 40, 0, 0])) == {0: 1}
 
 
 def test_heldout_selection_is_deterministic_and_spread():
@@ -357,6 +360,21 @@ def test_build_kahramanmaras_variant(tmp_path):
     assert len(rec["written"][str(tmp_path / "c.npz")]) == 64 and set(rec["versions"]) == {"python", "numpy", "pandas"}
     build.write_summary({**summary, "provenance": rec}, tmp_path / "c.json")
     assert (tmp_path / "c.json").exists() and not (tmp_path / "c.json.tmp").exists()
+
+
+def test_kahramanmaras_variant_keeps_the_twin_with_days_in_the_window():
+    st = _network(n=4, lat0=37.0, lon0=36.0)
+    st.loc[1, ["lat", "lon"]] = (st.lat[0] + 0.001, st.lon[0])                    # S001 is about 110 m from S000
+
+    def load(sta):                                                              # S000 stopped in 2015, S001 began in 2022
+        return _series(end="2015-10-31") if sta == "S000" else _late("2022-03-01") if sta == "S001" \
+            else _series(end="2024-05-14", seed=int(sta[1:]))
+
+    case, summary = build.build_cube(st, load, _no_steps(), build.REGION_CONFIG["turkiye-kahramanmaras"])
+    assert "S001" in case.sta and "S000" not in case.sta
+    assert summary["config"]["region"]["twin_window"] == ["2023-01-07", "2024-02-05"]
+    main, _ = build.build_cube(st, load, _no_steps(), build.REGION_CONFIG["turkiye"])
+    assert "S000" in main.sta and "S001" not in main.sta                         # by length of record, as before
 
 
 def test_build_with_no_usable_station_raises():

@@ -37,7 +37,9 @@ Region choices (`REGION_CONFIG`):
   earthquakes. Such a station is fitted on its days before the window
   alone: the full model with 300 epochs or more, a constant and a rate with
   150 to 299, none below. Both kinds are flagged (`fallback_fit`) and named
-  in the summary (`short_fit`, `rate_only_fit`).
+  in the summary (`short_fit`, `rate_only_fit`). Of stations closer than
+  1 km the one with the most days in the window is kept, not the one with
+  the longest record.
 """
 
 from __future__ import annotations
@@ -102,6 +104,9 @@ class RegionConfig:
     fallback: bool = True
     min_seasonal_epochs: int = MIN_TRAIN_EPOCHS
     min_rate_epochs: int = MIN_TRAIN_EPOCHS
+    # Of stations closer than TWIN_DISTANCE_KM the one with the most days in
+    # this window is kept, then the one with the most days (twin_drops).
+    twin_window: tuple[str, str] | None = None
 
 
 REGION_CONFIG = {
@@ -125,7 +130,11 @@ REGION_CONFIG = {
     # to 300 epochs, a constant and a rate down to 150, both flagged.
     "turkiye-kahramanmaras": RegionConfig(
         fit_end="2023-01-06", val_end="2024-02-05",
-        fallback=False, min_seasonal_epochs=300, min_rate_epochs=150),
+        fallback=False, min_seasonal_epochs=300, min_rate_epochs=150,
+        # Many sites were re-occupied in 2020 under a new id, a few hundred
+        # metres from a station that stopped in 2014–2015: by length of record
+        # the old one would be kept, which has no day in the window.
+        twin_window=("2023-01-07", "2024-02-05")),
 }
 
 
@@ -232,10 +241,15 @@ def process_station(series: pd.DataFrame, steps: pd.DataFrame,
 # --------------------------------------------------------------------------- #
 
 
-def twin_drops(d: np.ndarray, sta: np.ndarray, n_days: np.ndarray) -> dict[int, int]:
+def twin_drops(d: np.ndarray, sta: np.ndarray, n_days: np.ndarray,
+               n_window: np.ndarray | None = None) -> dict[int, int]:
     """Clusters of stations closer than TWIN_DISTANCE_KM (connected
     components): {dropped index: kept index}; the kept station has the most
-    station-days, ties broken by id."""
+    station-days, ties broken by id. With `n_window` (days in a window of
+    interest) the kept station has the most of those, then the most
+    station-days."""
+    if n_window is None:
+        n_window = np.zeros(len(sta), dtype=int)
     parent = list(range(len(sta)))
 
     def root(i: int) -> int:
@@ -252,7 +266,7 @@ def twin_drops(d: np.ndarray, sta: np.ndarray, n_days: np.ndarray) -> dict[int, 
     drops = {}
     for members in clusters.values():
         if len(members) > 1:
-            keep = min(members, key=lambda i: (-n_days[i], sta[i]))
+            keep = min(members, key=lambda i: (-n_window[i], -n_days[i], sta[i]))
             drops.update({i: keep for i in members if i != keep})
     return drops
 
@@ -326,7 +340,11 @@ def build_cube(stations: pd.DataFrame, load_series: Callable[[str], pd.DataFrame
     cand = stations[stations.sta.isin(results)].reset_index(drop=True)
     d_c = pairwise_km(cand.lat.to_numpy(float), cand.lon.to_numpy(float))
     n_days = np.array([len(results[s].r) for s in cand.sta])
-    for i, k in sorted(twin_drops(d_c, cand.sta.to_numpy(str), n_days).items()):
+    n_window = None
+    if config.twin_window:
+        a, b = (pd.Timestamp(x) for x in config.twin_window)
+        n_window = np.array([int(((results[s].r.index >= a) & (results[s].r.index <= b)).sum()) for s in cand.sta])
+    for i, k in sorted(twin_drops(d_c, cand.sta.to_numpy(str), n_days, n_window).items()):
         dropped["twin"].append({"sta": cand.sta[i], "kept": cand.sta[k], "km": round(float(d_c[i, k]), 3)})
         del results[cand.sta[i]]
 
@@ -393,6 +411,7 @@ def build_cube(stations: pd.DataFrame, load_series: Callable[[str], pd.DataFrame
                               "fallback_held_out": config.fallback_held_out, "fallback": config.fallback,
                               "min_seasonal_epochs": config.min_seasonal_epochs,
                               "min_rate_epochs": config.min_rate_epochs,
+                              "twin_window": list(config.twin_window) if config.twin_window else None,
                               "train_exclusions": [vars(z) for z in config.train_exclusions],
                               "score_exclusions": [list(w) for w in config.score_exclusions]}},
     }
