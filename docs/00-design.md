@@ -576,19 +576,12 @@ The frozen model, with no tuning.
 all the others. The scores of §6.1 are computed on 2020 onward without the
 Kahramanmaraş window, at Türkiye's own density.
 
-**Kahramanmaraş case study.** In the excluded window, each station near the
-rupture is generated from the others, on the case-study cube of §3.2
-(`turkiye-kahramanmaras`). Scores:
-
-- coseismic offsets of the virtual station against the real ones;
-- postseismic signal over the year after the mainshocks;
-- how both degrade with distance from the rupture and from the nearest
-  neighbour.
-
-The offsets reach metres near the rupture, far beyond anything in training,
-so this tests the input scaling as much as the model. The amplitude scan of
-§6.4 asked this on California first; which configuration runs here is
-decided before the freeze.
+**Kahramanmaraş case study.** In the excluded window, each station is
+generated from the others, on the case-study cube of §3.2
+(`turkiye-kahramanmaras`). The offsets reach metres near the rupture, far
+beyond anything in training, so this tests the input scaling as much as
+the model. The amplitude scan of §6.4 asked this on California first. The
+protocol is §6.6; it is run once, after the freeze.
 
 ### 6.4 P2 — Large coseismic offsets (California validation, before the freeze)
 
@@ -687,6 +680,126 @@ decided before the freeze.
     (independent windows 0.25×), presumably from the free line at each
     join.
 
+### 6.6 P4 — Kahramanmaraş case study (after the freeze, once)
+
+Protocol agreed 2026-12-02, before the freeze and before any displacement
+in the window was looked at. The station counts below come from days of
+data alone. No code exists yet; it is written and tested on synthetic data
+and on the Ridgecrest window before the freeze.
+
+**Setup**
+
+- **Data.** The case-study cube of §3.2.
+- **Model.** `diffusion-v3`, noise level unknown, 16 samples, seed 0.
+- **Network.** Every station is a target in turn, generated from all the
+  others, at Türkiye's own density (as the main tables of §6.3).
+- **Methods.**
+  - v3 with step removal (§6.4): the primary configuration;
+  - v3 alone;
+  - the space–time GP with step removal;
+  - the GP alone.
+
+  The four separate what step removal does from what the generator does.
+- **Nothing is refitted.** The input scaling and the kriging covariance of
+  step removal are those fitted on California.
+- **Step day of step removal.** 2023-02-06 only. NGL also lists an M 6.3
+  step on 2023-02-20 at 11 stations. The estimator fits one step over ±30
+  days and was not tested with two steps 14 days apart, so the aftershock
+  stays in the neighbours' series: a limitation, reported.
+
+**Part 1 — coseismic offsets (scored).** One 256-day window centred on
+2023-02-06, as at Ridgecrest (§6.2).
+
+- **Offset.** Mean of the first 10 available days from day +2 on, within
+  days +2 to +31, minus the mean of the last 10 available days up to day
+  −3, within days −32 to −3; at least 5 days on each side. The generated
+  offset is measured on the same days in every sample.
+  - With complete data this is the Ridgecrest measure (days +2 to +11
+    against −12 to −3).
+  - Six of these stations have fewer than 5 days on days +2 to +11, EKZ1,
+    HAT2 and ADY1 among them (their first days used are +12, +15 and
+    +13). Their offset includes the motion up to their return; for these
+    three the 2023-02-20 aftershock (day +14) falls before or inside the
+    days used. Real and generated series are measured alike, so the
+    comparison holds; the table gives the days used.
+- **Stations.** Every station with an offset by this rule: 116, of which
+  20 flagged (§3.2). Flagged stations are scored and marked. Neither the
+  exclusion of flagged stations nor the scoring QC of §6.1 is applied: the
+  scores are in mm and need no normaliser, and a check for site trouble by
+  jumps and scatter is not meant for an earthquake window.
+- **Scores per station**, as at Ridgecrest: the share of the horizontal
+  offset recovered, the horizontal error in mm, and whether the real offset
+  lies inside the samples' 90% interval.
+- **Summaries.** Medians over the stations with a real horizontal offset of
+  at least 5 mm:
+  - by distance to the rupture: 0–50, 50–100, 100–200, 200–400, over
+    400 km;
+  - by distance to the nearest neighbour.
+
+  The stations within 100 km of the rupture are also listed one by one.
+- **Against the GP.** Paired over stations on the horizontal error, with
+  the paired test of `imonet compare`.
+
+**Part 2 — early postseismic motion (scored).** In the same window:
+
+- **Measure.** Displacement at 30, 60 and 90 days after the earthquakes,
+  each the mean of 11 days centred there, minus the mean of days +2 to
+  +11. Real and generated series are compared inside the same detrended
+  window.
+- **Stations.** At least 5 days in each span: 112 at 30 and 60 days, 105 at
+  90 days (17 flagged). The six stations without 5 days on days +2 to +11
+  are in Part 1 only.
+- **Scores and summaries.** As Part 1.
+
+**Part 3 — the year after (descriptive, no score).** The 11 stations within
+200 km of the rupture with at least 180 days after the earthquakes,
+generated as continuous series by continuation (§6.5) and drawn against
+the real series. Each window is detrended and a join leaves a line free, so
+the method does not claim the slow part; a number here would measure that
+known limit.
+
+**Part 4 — noise away from the earthquakes.** The fast-part scores of §6.3
+(CRPS, coverage) on the window's days more than 30 days from an M ≥ 6 step
+of the station, for stations with at least 90 such days. These scores are
+normalised, so flagged stations are left out and the scoring QC applies,
+as in §6.1 (about 65 stations).
+
+**No pass rule.** The case study is reported as it comes out; no
+alternative would be adopted after it. Expected, from §6.4: near-field
+offsets are poorly recovered, since within 100 km of the rupture the
+nearest neighbour is 56–101 km away.
+
+**Once.** One invocation per method. A crash, or a bug that leaves no
+scores, may be fixed and the method rerun, with the fix recorded. A run
+that produced scores is not rerun.
+
+**Not used.** Published offset tables are not part of any score.
+
+### 6.7 P5 — California test period (after the freeze, once)
+
+List agreed 2026-12-02. The test split is 2022-01-01 to 2026-09-26, about
+4.7 years against the 2 of validation.
+
+- **Experiment A's score tables** (§6.1), same held-out stations,
+  densities and seeds as on validation. Methods: v3 with the noise level
+  unknown (the headline) and given, regress-v2 with fitted noise, the GP,
+  kriging with noise, IDW with noise.
+- **The classifier test**, full network and 60 km, for the methods of the
+  validation table.
+- **The paired comparison** of v3 against the GP, as on validation.
+
+Not run on the test period: planted events (§6.2), the amplitude scan
+(§6.4), stitching (§6.5), the checks on generated windows, the second
+seed and the earlier model versions. Those decided the method and stay on
+validation.
+
+Test tables are reported beside the validation tables. No choice is made
+on them.
+
+To do before the freeze: `imonet c2st` has no `--split` option and takes
+the validation years (`c2st.py`, `make_windows`); `eval`, `compare`,
+`rescore` and `report` accept `--split test`, but no test runs them on it.
+
 ## 7. Code layout
 
 ```
@@ -732,14 +845,15 @@ Dependencies: numpy, pandas, scipy, torch, cutde.
   (§4.3), tuned on validation.
 - Window length: 256 days to start. Longer windows reach more of the slow
   part.
-- Which configuration (v3 alone or with step removal) is frozen for
-  Kahramanmaraş (§6.3, §6.4); the offset's uncertainty under step removal.
-- The case study's protocol, to be fixed before the freeze (§6.3): which
-  stations are scored, how the real offset is estimated, the distance
-  bins, how the postseismic year is scored, and which days count as step
-  days under step removal (2023-02-06 alone, or the 2023-02-20 aftershock
-  as well).
-- Which analyses are run on the California test period.
+- Step removal's estimate of a step (a line and a step over ±30 days) with
+  fast early postseismic motion after it: not yet checked. A planted step
+  with a decay on California validation would show any bias (§6.6).
+
+Settled 2026-12-02: v3 with step removal is the primary configuration for
+Kahramanmaraş, v3 alone is reported beside it (§6.6); the case study's
+protocol (§6.6); the analyses of the test period (§6.7). The kriged offset
+of step removal has no spread (§6.4): accepted as a reported limit, not
+modelled, since nothing would be left to validate a new spread on.
 - Excess variability of the first diffusion model (`diffusion-v1`, validation
   2026-10-16): calibrated in the bulk, but 21–26% too wide over the whole
   series at the median station. Resolved as follows:
