@@ -1,4 +1,4 @@
-"""Shared look of every figure: print figures for the report and the paper.
+"""Shared look of every figure: figures sized for print.
 
 Colour follows the method, never its rank: each method has one fixed colour
 and marker in every figure. Slots are the first seven of the reference
@@ -42,13 +42,13 @@ METHODS = {   # name: (label, colour, marker, linestyle)
     "krige": ("krige", MAGENTA, "v", "-"),
     "krige+noise": ("krige + noise", GREEN, "P", "-"),
     "gp": ("space–time GP", VIOLET, "X", "-"),
-    # the models of the paper: diffusion v3 and regress v2, without the station's noise level
+    # the main models: diffusion v3 and regress v2, without the station's noise level
     "diffusion-v3-unknown": ("diffusion", AQUA, "D", "-"),
     "regress-v2": ("regress", YELLOW, "^", "-"),
     "regress-v2+noise": ("regress + noise", YELLOW, "<", (0, (3, 1.5))),
     "diffusion-v3-unknown-steprm": ("diffusion + step removal", AQUA, "d", (0, (3, 1.5))),
 }
-# The methods compared in the paper's main figures and tables, in this order.
+# The methods compared in the main figures and tables, in this order.
 MAIN = ("zero", "idw", "idw+noise", "regress-v2", "regress-v2+noise", "krige", "krige+noise", "gp", "diffusion-v3-unknown")
 COMPONENTS = ("East", "North", "Up")
 

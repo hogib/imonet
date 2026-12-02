@@ -632,13 +632,10 @@ src/imonet/
   metrics.py     CRPS, coverage, spectra, classifier test, ρ, spurious signal
   train.py
   evaluate.py
-  figures/       figures and tables for the report and the paper (`imonet figures`)
+  figures/       figures and result tables (`imonet figures`)
   cli.py
 tests/           unit tests on synthetic data
 docs/            this document and later design notes
-paper/           report.tex (working report, drafted with Claude Code), paper.tex
-                 (the paper, written by the authors), references.bib, figures/,
-                 Makefile (`make`, `make figures`); Elsevier elsarticle format
 ```
 
 Dependencies: numpy, pandas, scipy, torch, cutde.
@@ -665,8 +662,7 @@ Dependencies: numpy, pandas, scipy, torch, cutde.
   Kahramanmaraş (§6.3, §6.4); the offset's uncertainty under step removal.
 - Excess variability of the first diffusion model (`diffusion-v1`, validation
   2026-10-16): calibrated in the bulk, but 21–26% too wide over the whole
-  series at the median station. Resolved as follows (report, "The model
-  cannot know how noisy a station is"):
+  series at the median station. Resolved as follows:
   - Screening the samples with the cube's rule (`metrics.screen`, `eval
     --screen`) flags 0.07% of values and changes little. Kept: generative
     methods are scored screened from now on.

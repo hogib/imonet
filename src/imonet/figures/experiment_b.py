@@ -35,7 +35,7 @@ B_VARIANTS = {
     "regress-v2": ("regress", "regress", {}),
     "regress": ("regress", "regress without transients", _OLD),
 }
-# Earlier models with Ridgecrest results that the paper does not report.
+# Earlier models with Ridgecrest results that the tables leave out.
 NOT_REPORTED = ("diffusion", "diffusion-v2-given", "regress-v2-given")
 B_METHODS = {k: v[0] for k, v in B_VARIANTS.items() if k != v[0]}
 SINGLE = ("idw", "krige", "regress", "regress-v2")      # one series, no ensemble range

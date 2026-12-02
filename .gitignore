@@ -15,16 +15,8 @@ wheels/
 # Results of imonet runs
 /runs/
 
-# LaTeX builds (figures/ is tracked so the paper builds without the data)
-/paper/*.pdf
-/paper/*.aux
-/paper/*.bbl
-/paper/*.blg
-/paper/*.log
-/paper/*.out
-/paper/*.fls
-/paper/*.fdb_latexmk
-/paper/*.synctex.gz
+# Generated figures and tables (imonet figures)
+/figures/
 
 # Notes build by-products (the .tex is tracked)
 /notes/*.pdf

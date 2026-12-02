@@ -1,7 +1,7 @@
-"""Figures and tables for the report and the paper (`imonet figures`).
+"""Figures and result tables (`imonet figures`).
 
 Every figure is a function writing one PDF (or a .tex table) into an output
-directory, by default paper/figures/. Figures whose inputs do not exist yet
+directory, by default figures/. Figures whose inputs do not exist yet
 (results not run) are skipped and reported.
 """
 

@@ -210,8 +210,8 @@ def main(argv: list[str] | None = None) -> None:
     r = sub.add_parser("report", help="print the experiment A table")
     r.add_argument("--split", choices=list(SPLITS), default="validation")
 
-    f = sub.add_parser("figures", help="figures and tables for the report and the paper")
-    f.add_argument("--out", type=Path, default=Path("paper/figures"))
+    f = sub.add_parser("figures", help="figures and result tables")
+    f.add_argument("--out", type=Path, default=Path("figures"))
     f.add_argument("--split", choices=list(SPLITS), default="validation")
     f.add_argument("--only", nargs="+", choices=FIGURES, default=list(FIGURES))
 

@@ -1,7 +1,7 @@
 # Build the technical notes.
 #
 #   make            build technical-notes.pdf
-#   make tables     regenerate the result tables it includes (../paper/figures)
+#   make tables     regenerate the result tables it includes (../figures)
 #   make clean      remove build by-products
 #   make distclean  also remove the PDF
 #
@@ -9,7 +9,7 @@
 # table of contents).
 
 DOC  := technical-notes
-DEPS := $(wildcard ../paper/figures/*.tex)
+DEPS := $(wildcard ../figures/*.tex)
 
 TECTONIC := $(shell command -v tectonic 2>/dev/null)
 LATEXMK  := $(shell command -v latexmk 2>/dev/null)
@@ -29,7 +29,7 @@ else
 endif
 
 tables:
-	cd .. && uv run imonet figures --out paper/figures
+	cd .. && uv run imonet figures
 
 clean:
 	rm -f $(addprefix $(DOC).,aux log out toc fls fdb_latexmk synctex.gz)

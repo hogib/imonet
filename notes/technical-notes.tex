@@ -21,9 +21,9 @@
 \setlength{\parindent}{0pt}
 \setlength{\emergencystretch}{2em}
 
-% Result tables are the files the code generates for the report, so the
-% numbers here are always the report's.
-\newcommand{\resulttable}[1]{\begin{center}\scriptsize\setlength{\tabcolsep}{3pt}\input{../paper/figures/#1.tex}\end{center}}
+% Result tables are the files the code generates (imonet figures, make tables),
+% so the numbers here are always the code's.
+\newcommand{\resulttable}[1]{\begin{center}\scriptsize\setlength{\tabcolsep}{3pt}\input{../figures/#1.tex}\end{center}}
 % Setting / value / reason tables
 \newenvironment{settings}{\small\setlength{\LTpre}{0.5em}\setlength{\LTpost}{0.5em}\xltabular{\linewidth}{>{\raggedright\arraybackslash}p{0.25\linewidth}>{\raggedright\arraybackslash}p{0.19\linewidth}>{\raggedright\arraybackslash}X}\toprule Setting & Value & Why \\ \midrule\endhead}{\bottomrule\endxltabular}
 
@@ -34,7 +34,7 @@
 \begin{document}
 \maketitle
 
-\noindent These notes list every method, setting and result of the study with the reason behind it. They are a reference, not a paper: the argument and the literature are in \texttt{paper/report.tex}, the plan and its changes in \texttt{docs/00-design.md}, and every number below comes from the code (\texttt{src/imonet/}) or from the run outputs (\texttt{runs/}). Where a value is a standard default that was not tuned, this is said.
+\noindent These notes list every method, setting and result with the reason behind it. They are a reference: the plan and its changes are in \texttt{docs/00-design.md}, and every number below comes from the code (\texttt{src/imonet/}) or from the run outputs (\texttt{runs/}). Where a value is a standard default that was not tuned, this is said.
 
 \tableofcontents
 
