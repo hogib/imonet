@@ -640,6 +640,40 @@ protocol is §6.6; it is run once, after the freeze.
   - the kriged offset carries no spread, so the 90% coverage of the offset
     falls to 0.04 at 3 m (GP 0.03).
 
+**Check before the freeze: postseismic motion after the step (planned
+2026-12-03, not yet run).** `imonet eval-postseismic`
+(`experiment_postseismic.py`); results in `runs/P2-postseismic/`.
+
+- **Question.** Step removal estimates a neighbour's step by a line and a
+  step over ±30 days. Does fast motion after the step bias the estimate,
+  and change what is passed on? The scan above plants steps alone.
+- **Events.** The scan's 40 events, targets, pairing and seeds. To each
+  step a logarithmic decay of the same spatial pattern is added:
+  step × [H(t) + ratio × log(1 + t/τ) / log(1 + 90/τ)], so that `ratio` is
+  the motion added by day 90 as a share of the coseismic offset.
+- **Cases.** No decay; ratio 0.1 and 0.3, each with τ = 20 days (inside the
+  afterslip template's 17–34 days) and τ = 5 days (a harder case). The
+  ratios and time constants are chosen for the check and modelled on no
+  earthquake. Real afterslip has another spatial pattern than the
+  coseismic slip; that is ignored, to isolate the fit.
+- **Amplitudes.** 0.3 and 3 m; full network and 60 km; v3 with step
+  removal, 16 samples.
+- **Scores.**
+  - ρ and the noise ratio, as in the scan;
+  - the step estimate at the network's stations as a share of the planted
+    coseismic step (no model needed: the estimator is linear);
+  - the share of the planted displacement at 30, 60 and 90 days that is
+    passed on, with the measure of §6.6 Part 2.
+- **Rule, fixed beforehand.** Step removal goes into the freeze unchanged
+  if, at every amplitude and in every case with a decay, the median ρ is
+  within 20% of its value without decay and the median noise ratio within
+  10% (the scan's tolerances). The step estimates and the postseismic
+  shares are reported without a threshold: they say how to read Part 2 of
+  the case study.
+- **If it fails.** Back to the user, with the options (a longer gap after
+  the step, a decay term in the fit, or accept and report). The method is
+  not changed without a decision.
+
 ### 6.5 P3 — Stitching windows into long series (California validation, before the freeze)
 
 `imonet eval-stitch` (`stitching.py`; the continuation sampler in
@@ -840,6 +874,7 @@ src/imonet/
   experiment_steps.py  P2 amplitude scan of planted coseismic steps
   step_removal.py      remove catalogued steps, generate, add a kriged offset
   stitching.py         P3 windows into long series: blend and continuation
+  experiment_postseismic.py  step removal with a decay after the planted step (`imonet eval-postseismic`)
   case_study.py        P4 Kahramanmaraş: offsets and noise in the window (`imonet eval-case`)
   rupture.py           the Kahramanmaraş fault traces and distances to them
   provenance.py        the record a run writes about itself

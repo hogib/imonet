@@ -206,6 +206,19 @@ def main(argv: list[str] | None = None) -> None:
     st.add_argument("--verdict", action="store_true",
                     help="apply the P2 decision rule to stored results of --label (against the GP), run nothing")
 
+    ps = sub.add_parser("eval-postseismic", help="step removal with postseismic motion after the planted step "
+                                                 "(validation years; the check before the freeze)")
+    ps.add_argument("method", choices=METHODS)
+    ps.add_argument("--density", nargs="+", default=["full", "60"])
+    ps.add_argument("--seed", type=int, default=0, help="thinning seed")
+    ps.add_argument("--samples", type=int, default=16)
+    ps.add_argument("--model", type=Path)
+    ps.add_argument("--label", help="name of the results (default: the method, +step-removal unless --no-remove-steps)")
+    ps.add_argument("--target-noise", choices=["unknown", "given"], default="unknown")
+    ps.add_argument("--events", type=int, default=40, help="the amplitude scan's planned events (runs/P2)")
+    ps.add_argument("--no-remove-steps", action="store_true", help="run the method without step removal")
+    ps.add_argument("--verdict", action="store_true", help="apply the rule to stored results of --label, run nothing")
+
     cp = sub.add_parser("compare", help="paired comparison of two methods, station by station")
     cp.add_argument("a")
     cp.add_argument("b")
@@ -389,6 +402,40 @@ def main(argv: list[str] | None = None) -> None:
             seed = 0 if d is None else a.seed
             say(f"=== {a.label} {density_name(d)} s{seed}")
             stitching.run(setup, method, d, seed, a.label, a.c2st_label, a.results, progress=say)
+        return
+    if a.cmd == "eval-postseismic":
+        import json
+        import sys
+        from imonet import experiment_postseismic as PS
+        from imonet import experiment_steps as P2
+        say = lambda line: print(line, flush=True)
+        label = a.label or (a.method + ("" if a.no_remove_steps else "+step-removal"))
+        if a.verdict:
+            pd.set_option("display.width", 200)
+            for d in map(_density, a.density):
+                v = PS.verdict(a.results, label, density=density_name(d), seed=0 if d is None else a.seed)
+                say(f"{label} {density_name(d)}: {'PASS' if v['pass'].all() else 'FAIL'}")
+                say(v.to_string(index=False, float_format=lambda x: f"{x:.3f}"))
+            return
+        setup = Setup(Cube.load(a.cube), read_steps(a.steps_file))
+        events = P2.load_or_plan(setup.cube, setup, VALIDATION, "validation", a.events, a.results, say)
+        for d in map(_density, a.density):
+            seed = 0 if d is None else a.seed
+            say(f"{label} {density_name(d)} s{seed}: {len(events)} events, amplitudes {PS.AMPLITUDES_M} m, "
+                f"{len(PS.CASES)} cases")
+            PS.run(setup, a.method, d, seed, events, n_samples=a.samples, root=a.results, model_dir=a.model,
+                   label=label, target_noise=a.target_noise, remove_steps=not a.no_remove_steps, argv=sys.argv,
+                   cube_path=a.cube, progress=say)
+            summary = json.loads((a.results / PS.FOLDER / label / f"{density_name(d)}_s{seed}" / "summary.json").read_text())
+            for case, e in summary["step_estimate"].items():
+                say(f"  step estimate, {case}: {e['est_ratio_h_median']:.3f} of the planted step "
+                    f"[{e['est_ratio_h_q05']:.3f}, {e['est_ratio_h_q95']:.3f}], {e['stations']} stations")
+            for amp, cases in summary["by_amplitude"].items():
+                for case, r in cases.items():
+                    post = ", ".join(f"day {k.split('_')[2]} {v:.2f}" for k, v in r.items()
+                                     if k.startswith("post_rho_") and k.endswith("_median"))
+                    say(f"  {amp} m {case}: rho_h {r['rho_h_median']:.3f} ({r['seen']} seen), noise log2 "
+                        f"{r['noise_log2_median']:+.3f}" + (f"; postseismic passed on: {post}" if post else ""))
         return
     if a.cmd == "eval-steps":
         from imonet import experiment_steps as P2
