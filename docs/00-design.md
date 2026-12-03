@@ -866,6 +866,31 @@ nearest neighbour is 56–101 km away.
 scores, may be fixed and the method rerun, with the fix recorded. A run
 that produced scores is not rerun.
 
+**Record of the run (2026-12-03, tag `freeze`, commit 47a9f71).**
+
+- **First start, 11:57.** The primary method's Part 1 finished and wrote
+  its scores. Part 2 then stopped with an error, before any score of it
+  existed; nothing else had run.
+- **Cause.** Part 2's line-and-step fit needs days on both sides of the
+  step. Two stations, KNY1 and SINP, have no day before the earthquakes
+  in the window (86 and 87 after) and met the rule as written (days in
+  the reference span and a later span). They are not in Part 1.
+- **Fix (the commit after the tag; approved by the user).** Part 2 leaves
+  out a station with fewer than 5 days before the step or after it
+  (`case_study.can_destep`): KNY1 and SINP. The other 110 stations of
+  Part 2 have 30 days or more before the step, so the threshold does not
+  matter. The same 118 stations are generated as before, so the samples
+  are those of Part 1. Part 2's counts become 110 at 30 and 60 days and 103
+  at 90 days.
+- **What was seen before the fix.** The log's line for the primary's Part
+  1 (116 stations, 60 with at least 5 mm, median share recovered 1.07,
+  median error 15.4 mm); no table was opened. The fix was chosen from
+  days of data alone.
+- **Second start.** The primary's Parts 2 and 4, which had no scores, and
+  the other three methods in full. The primary's Part 1 is not run again;
+  the offsets regenerated for Part 2 are compared with the stored ones
+  and the difference is recorded in Part 2's summary.
+
 **Not used.** Published offset tables are not part of any score.
 
 ### 6.7 P5 — California test period (after the freeze, once)

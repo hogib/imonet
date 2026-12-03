@@ -294,3 +294,30 @@ def test_offsets_with_complete_data_are_those_of_the_ridgecrest_check():
     ok = np.ones(256, bool)
     before, after = P4.offset_days(ok, 128)
     np.testing.assert_allclose(P4.offset(x, before, after), B.offset(x, np.broadcast_to(ok, (4, 256)), 128))
+
+
+def test_postseismic_part_leaves_out_a_station_with_no_day_before_the_step(tmp_path):
+    # the case study's first run stopped here (2026-12-03): KNY1 and SINP begin after the earthquakes
+    cube = case_cube()
+    quake = P4.mainshock_day(cube)
+    cube.avail[4, :quake] = False
+    cube.r[4, :quake] = np.nan
+    setup = Setup(cube, STEPS)
+    window = P4.Window(cube)
+    assert 4 in window.later_days and 4 not in window.offset_days and 4 in window.targets
+    ok = cube.avail[:, window.t0:window.t0 + 256]
+    assert not P4.can_destep(ok[4], window.centre) and P4.can_destep(ok[0], window.centre)
+    traces = traces_for(cube)
+    method = IDWNoise(15.0, n_samples=4)
+    off = P4.run_offsets(setup, method, "m", traces, tmp_path, window=window)
+    post = P4.run_postseismic(setup, method, "m", traces, tmp_path, window=window)
+    assert "S004" not in set(post.station) and "S004" not in set(off.station) and len(post) > 0
+    summary = json.loads((tmp_path / "P4" / "m" / "postseismic" / "summary.json").read_text())
+    assert summary["left_out_no_days_before_or_after_the_step"] == ["S004"]
+    # Part 2 after an earlier run of Part 1: the same seed and stations give the stored offsets again
+    again = P4.Window(cube)
+    check = P4.same_samples(setup, method, again, pd.read_csv(tmp_path / "P4" / "m" / "offsets" / "targets.csv"))
+    assert check["stations"] == len(off) == check["stored_stations"] and check["max_abs_diff_mm"] < 1e-4
+    other = P4.same_samples(setup, method, P4.Window(cube), pd.read_csv(tmp_path / "P4" / "m" / "offsets" / "targets.csv"),
+                            seed=1)
+    assert other["max_abs_diff_mm"] > 1e-3                              # another seed is seen

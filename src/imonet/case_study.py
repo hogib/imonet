@@ -373,6 +373,16 @@ def later_days(ok: np.ndarray, centre: int, min_days: int = MIN_DAYS):
     return (ref, later) if later else None
 
 
+def can_destep(ok: np.ndarray, centre: int, ramp: int = RAMP_DAYS, min_days: int = MIN_DAYS) -> bool:
+    """Whether `destep` has days to fit: at least `min_days` with data before
+    the step and as many from `centre + ramp` on. (Added 2026-12-03, after
+    the freeze: the case study's first run stopped in Part 2 at two stations
+    with no day before the earthquakes in the window, KNY1 and SINP. They
+    are left out of Part 2; every other station of it has 30 days or more
+    before the step. docs/00-design.md §6.6.)"""
+    return bool(ok[:centre].sum() >= min_days and ok[centre + ramp:].sum() >= min_days)
+
+
 def destep(x: np.ndarray, ok: np.ndarray, centre: int, ramp: int = RAMP_DAYS) -> np.ndarray:
     """x (…×L×3) minus its least-squares constant, line and step after day
     `centre`, fitted on the days in `ok` (L bool) outside [centre, centre +
@@ -401,6 +411,8 @@ def postseismic_rows(cube: Cube, pred: Prediction, t0: int, centre: int, days: d
             continue
         ref, later = days[s]
         ok = cube.avail[s, t0:t0 + WINDOW_DAYS]
+        if not can_destep(ok, centre):              # no line and step without days on both sides of the step
+            continue
         truth = destep(pred.truth[ti, cols].astype(np.float64), ok, centre)
         samples = destep(pred.samples[:, ti, cols].astype(np.float64), ok, centre)
         name = str(cube.sta[s])
@@ -452,8 +464,10 @@ def run_postseismic(setup: Setup, method, label: str, traces: dict | None, root:
     pred = window.generate(setup, method, seed, progress)
     dist = rupture.distances(cube.lat, cube.lon, traces) if traces else None
     df = postseismic_rows(cube, pred, window.t0, window.centre, window.later_days, dist, fit_kind)
+    ok = cube.avail[:, window.t0:window.t0 + WINDOW_DAYS]
+    no_fit = [str(cube.sta[s]) for s in sorted(window.later_days) if not can_destep(ok[s], window.centre)]
     summary = {"method": label, "part": "postseismic", "case": case.name, "cube": case.cube,
-               "mainshock": str(case.mainshock),
+               "mainshock": str(case.mainshock), "left_out_no_days_before_or_after_the_step": no_fit,
                "window_first_day": str(cube.days[window.t0]), "reference_days": list(REFERENCE),
                "later_days": list(LATER_DAYS), "later_half_width": LATER_HALF, "ramp_days": RAMP_DAYS,
                "samples": method.n_samples, "seed": seed, **(extra or {}), **summarise_postseismic(df),
@@ -568,6 +582,22 @@ def run_noise(setup: Setup, method, label: str, root: Path = RESULTS, seed: int 
 # --------------------------------------------------------------------------- driver and comparison
 
 
+def same_samples(setup: Setup, method, window: Window, stored: pd.DataFrame, seed: int = 0, progress=None) -> dict:
+    """Part 2 run after Part 1 (a run that stopped in between) generates
+    the samples again from the same seed and station list. This compares
+    the generated offsets of Part 1 from the new samples with the stored
+    ones; nothing stored is changed."""
+    pred = window.generate(setup, method, seed, progress)
+    again = offset_rows(setup.cube, pred, window.t0, window.centre, window.offset_days, None).set_index("station")
+    stored = stored.set_index("station")
+    both = again.index.intersection(stored.index)
+    cols = [f"generated_{c}" for c in "enu"]
+    diff = (again.loc[both, cols] - stored.loc[both, cols]).abs().to_numpy()
+    return {"stations": int(len(both)), "stored_stations": int(len(stored)),
+            "max_abs_diff_mm": float(diff.max()) if diff.size else None,
+            "median_abs_diff_mm": float(np.median(diff)) if diff.size else None}
+
+
 def default_parts(method_name: str, remove_steps: bool) -> tuple[str, ...]:
     """Every part the method can run: the year after (Part 3) is drawn for
     the diffusion model alone."""
@@ -615,6 +645,14 @@ def run(steps: pd.DataFrame, method_name: str, label: str | None = None, parts: 
             a = done["offsets"].get("all", {})
             progress(f"{label} offsets: {len(df)} stations, {a.get('stations')} with at least {MIN_OFFSET_MM:g} mm; "
                      f"recovered {a.get('recovered_h_median')}, error {a.get('error_h_mm_median')} mm")
+    if "postseismic" in parts and "offsets" not in parts:
+        stored = root / case.folder / label / "offsets" / "targets.csv"
+        if stored.exists():                         # Part 1 was scored in an earlier run: are these its samples?
+            check = same_samples(setup, method, window, pd.read_csv(stored), seed, progress)
+            extra = {**extra, "offsets_regenerated": check}
+            if progress:
+                progress(f"{label}: offsets regenerated for {check['stations']} stations of Part 1, largest "
+                         f"difference from the stored ones {check['max_abs_diff_mm']:.4g} mm")
     if "postseismic" in parts:
         df = run_postseismic(setup, method, label, traces, root, seed, extra, fit_kind, prov, progress, window,
                              case)
