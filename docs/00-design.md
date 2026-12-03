@@ -640,8 +640,8 @@ protocol is §6.6; it is run once, after the freeze.
   - the kriged offset carries no spread, so the 90% coverage of the offset
     falls to 0.04 at 3 m (GP 0.03).
 
-**Check before the freeze: postseismic motion after the step (planned
-2026-12-03, not yet run).** `imonet eval-postseismic`
+**Check before the freeze: postseismic motion after the step (planned and
+run 2026-12-03).** `imonet eval-postseismic`
 (`experiment_postseismic.py`); results in `runs/P2-postseismic/`.
 
 - **Question.** Step removal estimates a neighbour's step by a line and a
@@ -673,6 +673,40 @@ protocol is §6.6; it is run once, after the freeze.
 - **If it fails.** Back to the user, with the options (a longer gap after
   the step, a decay term in the fit, or accept and report). The method is
   not changed without a decision.
+
+**Result (2026-12-03; commit 35e9f69, 123 seen targets per case).**
+
+- **By the rule: passes at 60 km, fails on the full network.**
+  - ρ does not move: 0.92 on the full network (0.915–0.930 across the
+    cases, 0.923 without decay) and 0.095 at 60 km (0.091–0.095).
+  - The noise ratio is within 10% in every case at 60 km (at most +3%).
+    On the full network it is over the limit in the two cases of a 3 m
+    step with the 30% decay, 0.9 m of motion by day 90: +14% (τ = 20
+    days) and +10.3% (τ = 5 days).
+- **The fit is not the cause.** The step estimate is 0.7% to 5.3% above
+  the planted step (τ = 20 days: 0.7% and 2.1% for ratios 0.1 and 0.3;
+  τ = 5 days: 1.8% and 5.3%), the same at both densities.
+- **The noise follows the size of the decay.** On the full network: about
+  +2% for a decay of 0.03 m, +3% for 0.09 m, +5% for 0.3 m, +10–14% for
+  0.9 m.
+- **Large postseismic motion is passed on in part only.** Share of the
+  planted displacement at 30–90 days that reaches the generated station,
+  full network: 0.93–0.96 for a decay of 0.09 m, 0.87–0.92 for 0.3 m,
+  0.41–0.49 for 0.9 m (0.61–0.91 for 0.03 m, where little is planted). At
+  60 km: 0.07–0.54.
+- **Reading.** Step removal takes the step out of the neighbours and leaves
+  the decay in. A decay approaching a metre meets the limit v3 showed for
+  large steps above. This is inferred from the scores, not shown
+  separately.
+- **Decision (user, 2026-12-03): accepted and reported, step removal
+  unchanged.** The failure is two cases of the largest step with the
+  largest decay on the dense network, by a few percent; near the
+  Kahramanmaraş rupture the neighbours are 56–101 km away, the regime that
+  passed. A fitted decay removed and kriged back would be a new part of
+  the method with this one check to validate it. The limit to report: with
+  step removal, metre-scale postseismic motion is passed on only in part,
+  which Part 2 of the case study (§6.6) measures. Whether a decay of 30% by
+  day 90 after a 3 m offset is realistic there was not checked.
 
 ### 6.5 P3 — Stitching windows into long series (California validation, before the freeze)
 
@@ -909,9 +943,11 @@ Dependencies: numpy, pandas, scipy, torch, cutde.
   (§4.3), tuned on validation.
 - Window length: 256 days to start. Longer windows reach more of the slow
   part.
-- Step removal's estimate of a step (a line and a step over ±30 days) with
-  fast early postseismic motion after it: not yet checked. A planted step
-  with a decay on California validation would show any bias (§6.6).
+
+Settled 2026-12-03: step removal with postseismic motion after the step
+(§6.4): the step estimate is biased by at most 5.3%; the check fails its
+rule in two cases on the full network and passes at 60 km; accepted and
+reported, method unchanged.
 
 Settled 2026-12-02: v3 with step removal is the primary configuration for
 Kahramanmaraş, v3 alone is reported beside it (§6.6); the case study's
