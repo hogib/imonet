@@ -919,6 +919,36 @@ test_test_split.py` runs both on a synthetic cube's test days); the
 classifier test's results then go to `runs/C2ST-test/`, apart from the
 validation ones.
 
+**Record of the run (2026-12-03 13:20 to 2026-12-04 17:01, on udap2,
+commit 7498e44, clean tree).** One start, no error, no piece repeated.
+`runs/p5.sh` is the script and `runs/p5.log` the log. The results were
+copied to the laptop on 2026-12-05 (702 files, hashes equal) and no score
+was opened before the run had finished.
+
+- **Scores** (107 held-out stations; medians over stations, means over
+  five thinning seeds; short-period CRPS at full / 25 / 60 / 100 km):
+  v3 0.313 / 0.314 / 0.318 / 0.328; v3 with the noise level given 0.311 /
+  0.312 / 0.316 / 0.326; regress-v2 + noise 0.323 / 0.323 / 0.326 / 0.338;
+  GP 0.326 / 0.324 / 0.330 / 0.341; kriging + noise 0.329 / 0.328 / 0.334 /
+  0.346; IDW + noise 0.327 / 0.326 / 0.334 / 0.348. Every method is about
+  5% worse than on validation.
+- **Paired comparison, v3 against the GP:** −4.0 / −3.4 / −3.7 / −3.7 %,
+  every 95% interval below zero, v3 better at 102–103 of 106 stations
+  (one station has no short-period CRPS). On validation: −4.9 / −3.6 /
+  −3.3 / −3.3 %. The paper's test table also pairs v3 with the other
+  three generators, from the same per-station files; nothing was run for
+  that.
+- **Classifier test** (1,114 test windows against 386 on validation).
+  Feature classifier: v3 0.54–0.57 in all eight cells, each significant;
+  on validation it was 0.51–0.52 and not significant on the full network.
+  The other generators 0.81–0.85. CNN: v3 0.49–0.52, never significant;
+  the other generators 0.87–0.91 on the window alone, against 0.54–0.75
+  on validation (not looked into).
+- **Reading.** The ranking and the margin over the GP hold. "Cannot be
+  told from real stations" does not hold on the larger test set and is no
+  longer claimed; the samples are far harder to recognize than any other
+  generator's.
+
 ## 7. Code layout
 
 ```
